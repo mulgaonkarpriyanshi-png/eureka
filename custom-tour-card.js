@@ -18,7 +18,7 @@
    ===================================================================== */
 
 function buildCustomTourCardHTML(r) {
-  var page = 'trip-page.html?trip=' + esc(r.page_slug || r.id);
+  var page = 'trip-page.html?trip=' + encodeURIComponent(r.page_slug || r.id).replace(/'/g, '%27');
   var tag = (r.tag_emoji ? esc(r.tag_emoji) : '');
   var tagLabel = esc(r.tag_label || '');
   var tripTitle = r.title || '';
