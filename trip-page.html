@@ -252,6 +252,8 @@ img{display:block;max-width:100%}
 .accom-gallery{position:relative;border-radius:12px;overflow:hidden;box-shadow:var(--sh2);cursor:pointer}
 .accom-gallery img{width:100%;height:280px;object-fit:cover;display:block;transition:transform .4s ease}
 .accom-gallery:hover img{transform:scale(1.04)}
+.accom-gallery:has(img:not([src])),.final-cta-img:has(img:not([src])){display:none}
+.final-cta-grid:has(.final-cta-img img:not([src])){grid-template-columns:minmax(0,1fr)}
 .gal-arrow{
   position:absolute;top:50%;transform:translateY(-50%);
   width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.9);
@@ -956,7 +958,7 @@ img{display:block;max-width:100%}
 <!-- TRIP HERO -->
 <section class="trip-hero" id="tripHero">
   <div class="trip-hero-img">
-    <img fetchpriority="high" width="1920" height="1080" id="heroImgEl" src="" alt="El Nido Palawan Philippines aerial bay view">
+    <img fetchpriority="high" width="1920" height="1080" id="heroImgEl" alt="" onerror="this.removeAttribute('src')">
   </div>
   <div class="trip-hero-ov"></div>
   <div class="trip-hero-content">
@@ -1055,7 +1057,7 @@ img{display:block;max-width:100%}
               </ul>
             </div>
             <div class="accom-gallery" id="accomGallery" onclick="openAccomLightbox()">
-              <img id="accomImg" src="" alt="Accommodation photo" loading="lazy" decoding="async">
+              <img id="accomImg" alt="Accommodation photo" loading="lazy" decoding="async" onerror="this.removeAttribute('src')">
               <button class="gal-arrow gal-prev" onclick="event.stopPropagation();accomNav(-1)" aria-label="Previous photo">‹</button>
               <button class="gal-arrow gal-next" onclick="event.stopPropagation();accomNav(1)" aria-label="Next photo">›</button>
               <span class="accom-expand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/><path d="m3 8 6-6M21 8l-6-6M3 16l6 6M21 16l-6 6"/></svg></span>
@@ -1093,7 +1095,7 @@ img{display:block;max-width:100%}
         <input class="form-field" type="email" placeholder="Email*" required>
         <input class="form-field" type="tel" placeholder="Phone*" required>
         <div class="form-row2">
-          <input class="form-field" type="text" placeholder="Travel Date*" onfocus="(this.type='date')" required>
+          <input class="form-field" type="text" placeholder="Travel Date*" data-private-travel-date onfocus="(this.type='date')" required>
           <input class="form-field" type="number" min="1" placeholder="No of Travellers*" required>
         </div>
         <textarea class="form-field" rows="3" placeholder="Message" style="resize:vertical"></textarea>
@@ -1263,7 +1265,7 @@ img{display:block;max-width:100%}
     <h2 class="final-cta-h2" id="fctaHeadingEl" data-ts="tp_fcta_heading"></h2>
     <div class="final-cta-grid">
       <div class="final-cta-img">
-        <img id="fctaImgEl" src="" alt="El Nido Palawan sunset" loading="lazy" decoding="async">
+        <img id="fctaImgEl" alt="" loading="lazy" decoding="async" onerror="this.removeAttribute('src')">
       </div>
       <div class="final-cta-form">
         <p class="final-cta-lead" id="fctaLeadEl" data-ts="tp_fcta_lead"></p>
@@ -1296,7 +1298,7 @@ img{display:block;max-width:100%}
       <input class="form-field" id="bpEmail" type="email" placeholder="Email*" required>
       <input class="form-field" id="bpPhone" type="tel" placeholder="Phone*" required>
       <div class="form-row2">
-        <input class="form-field" id="bpDate" type="text" placeholder="Travel Date" onfocus="(this.type='date')">
+        <input class="form-field" id="bpDate" type="text" placeholder="Travel Date" data-private-travel-date onfocus="(this.type='date')">
         <input class="form-field" id="bpTravellers" type="number" min="1" placeholder="No of Travellers">
       </div>
       <textarea class="form-field" id="bpMsg" rows="2" placeholder="Message" style="resize:vertical"></textarea>
@@ -2119,7 +2121,11 @@ function tribeNav(dir){
 ═════════════════════════════════════════════════════════════ */
 async function loadTripFromSupabase() {
   var params = new URLSearchParams(window.location.search);
-  var slug = params.get('trip');
+  var slug = (params.get('trip') || '').trim();
+  if (!slug) {
+    window.location.replace('custom-trips.html#tribe');
+    return;
+  }
 
   /* ── SITE-WIDE SETTINGS (logo + typography styles) ── */
   var siteSettingsRows = await sbGet('settings', '');
@@ -2136,15 +2142,20 @@ async function loadTripFromSupabase() {
     var rows = await sbGet('trips', 'page_slug=eq.' + encodeURIComponent(slug) + '&limit=1');
     if (!rows.length) rows = await sbGet('trips', 'id=eq.' + encodeURIComponent(slug) + '&limit=1');
     if (rows.length) trip = rows[0];
-  } else {
-    var rows2 = await sbGet('trips', 'active=eq.true&order=sort_order.asc&limit=1');
-    if (rows2.length) trip = rows2[0];
   }
 
   if (trip) {
     /* ── TRIP HERO ── */
-    setAttr('heroImgEl', 'src', trip.image_url);
-    setText('heroTitleEl', trip.name);
+    var isMalaysiaSample = trip.id === 'highlightsofmalaysia';
+    var title = isMalaysiaSample && trip.name === 'Highlights of Malaysia..check,,,'
+      ? 'Highlights of Malaysia' : trip.name;
+    var heroImage = String(trip.image_url || '').trim();
+    if (!heroImage && isMalaysiaSample) {
+      // Use the published image from this tour's own catalogue card.
+      heroImage = 'https://caigrloiymgfxubzprbg.supabase.co/storage/v1/object/public/eureka-images/1786181866846-sok89g.jpg';
+    }
+    setAttr('heroImgEl', 'src', heroImage);
+    setText('heroTitleEl', title);
     if (trip.route) {
       var stops = trip.route.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
       if (stops.length) {
@@ -2213,8 +2224,11 @@ async function loadTripFromSupabase() {
       var hotelEl = document.getElementById('accomHotelList');
       if (hotelEl) hotelEl.innerHTML = trip.accommodation_list.map(function(h){ return '<li data-ts="tp_accom_list">'+esc(h)+'</li>'; }).join('');
     }
-    if (trip.gallery_images && trip.gallery_images.length) {
-      ACCOM_IMGS = trip.gallery_images;
+    var accommodationPhotos = (trip.gallery_images || []).filter(function (url) {
+      return typeof url === 'string' && url.trim();
+    });
+    if (accommodationPhotos.length) {
+      ACCOM_IMGS = accommodationPhotos;
       accomIdx = 0;
       var accomImgEl = document.getElementById('accomImg');
       if (accomImgEl) accomImgEl.src = ACCOM_IMGS[0];
@@ -2248,7 +2262,7 @@ async function loadTripFromSupabase() {
 
     /* ── FINAL CTA ── */
     setText('fctaHeadingEl', trip.fcta_heading);
-    setAttr('fctaImgEl', 'src', trip.fcta_image);
+    setAttr('fctaImgEl', 'src', String(trip.fcta_image || '').trim());
     setText('fctaLeadEl', trip.fcta_lead);
     if (trip.fcta_name_placeholder) document.getElementById('fctaNameInput').placeholder = trip.fcta_name_placeholder;
     applyPlaceholderTypography('fctaNameInput', 'tp_fcta_name_placeholder');
@@ -2316,5 +2330,16 @@ loadTripFromSupabase();
   </a>
 </div>
   <script src="footer-enhancements.js?v=20260917-1" defer></script>
+<script>
+  document.querySelectorAll('[data-private-travel-date]').forEach(function (field) {
+    function updateMinimumDate() {
+      field.min = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(new Date()).split('/').reverse().join('-');
+    }
+    updateMinimumDate();
+    field.addEventListener('focus', updateMinimumDate);
+  });
+</script>
 </body>
 </html>

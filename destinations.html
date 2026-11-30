@@ -448,6 +448,7 @@ section{padding:clamp(1.25rem,2.5vw,2rem) clamp(1.25rem,4vw,3rem)}
 <script src="assets/js/meta-pixel.js"></script>
 <script src="assets/js/eureka-dm-track.js" defer></script>
 <!-- End Meta Pixel Code -->
+<script src="group-trip-departures.js"></script>
 </head>
 <body>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=222456587607172&ev=PageView&noscript=1" alt="" /></noscript>
@@ -946,6 +947,7 @@ function toggleFaq(q){
 var currentRegionFilter='All Trips';
 var AVAILABLE_GUIDES=['bali'];
 var TRIPS=[];
+var destinationQuery = (new URLSearchParams(window.location.search).get('q') || '').trim();
 var DEST_HERO_REFERENCE_BG = 'assets/images/destination-hero-eurekaselect-reference.webp';
 var DEST_HIW_IMAGE_ICONS = {
   1: 'assets/images/how-it-works/destination-step-1.png',
@@ -986,10 +988,24 @@ function renderDestGrid(){
   var g=document.getElementById('destTripsGrid');
   if(!g) return;
   var dotsWrap=document.getElementById('destCarouselDots');
-  var list = TRIPS;
+  var query = destinationQuery.toLowerCase();
+  var list = query ? TRIPS.filter(function(trip) {
+    return [trip.id, trip.name, trip.route, trip.location].some(function(value) {
+      return String(value || '').toLowerCase().includes(query);
+    });
+  }) : TRIPS;
+  var filterSummary = document.getElementById('destinationFilterSummary');
+  if (destinationQuery && !filterSummary) {
+    filterSummary = document.createElement('p');
+    filterSummary.id = 'destinationFilterSummary';
+    filterSummary.style.marginBottom = '1rem';
+    filterSummary.innerHTML = 'Showing trips for <strong>' + esc(destinationQuery) +
+      '</strong> · <a href="destinations.html">View all group trips</a>';
+    g.before(filterSummary);
+  }
 
   if(!list.length){
-    g.innerHTML='<div class="dc2-empty">No trips found yet — check back soon!</div>';
+    g.innerHTML='<div class="dc2-empty">' + (query ? 'No group trips match this search.' : 'No trips found yet — check back soon!') + '</div>';
     if(dotsWrap) dotsWrap.innerHTML='';
     return;
   }
@@ -1236,12 +1252,13 @@ async function loadDestinationsPageData() {
 
   /* ── TRIP GRID — same cards and content as Home Upcoming Group Trips ── */
   var tripRows = await sbGet('group_trips', 'active=eq.true&order=sort_order.asc');
+  var cardDates = await loadGroupTripCardDates(tripRows, sbGet);
   if (tripRows.length) {
     TRIPS = tripRows.map(function(t) {
       var gallery = (t.card_gallery_images && t.card_gallery_images.length) ? t.card_gallery_images : (t.card_image_url ? [t.card_image_url] : []);
       return {
         id: t.id, name: t.title, route: t.route || '', dur: t.duration_label || '', price: t.price || 0,
-        dates: t.card_dates ? [t.card_dates] : [], tags: t.tags || [], hot: t.hot, trending: t.trending,
+        dates: cardDates.get(t.id) || [], tags: t.tags || [], hot: t.hot, trending: t.trending,
         img: t.card_image_url || gallery[0] || '', gallery: gallery, location: t.card_location || '',
         page: 'group-trip.html?trip=' + encodeURIComponent(t.id)
       };

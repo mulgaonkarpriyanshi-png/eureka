@@ -1210,6 +1210,7 @@ img{display:block;max-width:100%}
 <script src="assets/js/meta-pixel.js"></script>
 <script src="assets/js/eureka-dm-track.js" defer></script>
 <!-- End Meta Pixel Code -->
+<script src="group-trip-departures.js"></script>
 </head>
 <body>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=222456587607172&ev=PageView&noscript=1" alt="" /></noscript>
@@ -3059,9 +3060,10 @@ async function loadGroupTripFromSupabase() {
 
     /* ── AVAILABLE START DATES ── */
     var dateRows = await sbGet('group_trip_dates', 'group_trip_id=eq.' + encodeURIComponent(trip.id) + '&order=sort_order.asc');
-    if (dateRows.length) {
-      document.getElementById('gtDatesContainer').innerHTML = dateRows.sort(sortGroupTripDatesByCalendar).map(buildDateCard).join('');
-    }
+    var visibleDates = params.get('adminPreview') === '1' ? dateRows : filterUpcomingGroupDepartures(dateRows);
+    document.getElementById('gtDatesContainer').innerHTML = visibleDates.length
+      ? visibleDates.sort(sortGroupTripDatesByCalendar).map(buildDateCard).join('')
+      : '<p style="text-align:center">No upcoming departures announced. <a href="contact-us.html">Contact us</a> for the next dates.</p>';
 
     /* ── SOCIAL PROOF ── */
     setAttr('gtSocP1', 'src', trip.social_photo1);
@@ -3093,6 +3095,7 @@ async function loadGroupTripFromSupabase() {
 
   /* ── CHOOSE YOUR TRAVEL TRIBE — same source as homepage "Upcoming trips" ── */
   var tribeRows = await sbGet('group_trips', 'active=eq.true&order=sort_order.asc');
+  var cardDates = await loadGroupTripCardDates(tribeRows, sbGet);
   if (tribeRows.length) {
     GT_TRIBE_TRIPS = tribeRows
       .filter(function(r) { return !CURRENT_TRIP || r.id !== CURRENT_TRIP.id; })
@@ -3100,7 +3103,7 @@ async function loadGroupTripFromSupabase() {
         var gallery = (r.card_gallery_images && r.card_gallery_images.length) ? r.card_gallery_images : (r.card_image_url ? [r.card_image_url] : []);
         return {
           id: r.id, name: r.title, route: r.route, dur: r.duration_label, price: r.price || 0,
-          dates: r.card_dates ? [r.card_dates] : [], tags: r.tags || [], hot: r.hot, trending: r.trending,
+          dates: cardDates.get(r.id) || [], tags: r.tags || [], hot: r.hot, trending: r.trending,
           page: groupTripPublicPath(r.id),
           img: r.card_image_url, gallery: gallery, location: r.card_location
         };

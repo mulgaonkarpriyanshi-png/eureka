@@ -1704,6 +1704,7 @@ body{font-display:swap}
 <script src="assets/js/meta-pixel.js"></script>
 <script src="assets/js/eureka-dm-track.js" defer></script>
 <!-- End Meta Pixel Code -->
+<script src="group-trip-departures.js"></script>
 </head>
 <body>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=222456587607172&ev=PageView&noscript=1" alt="" /></noscript>
@@ -2038,7 +2039,7 @@ body{font-display:swap}
       <div class="fg"><input type="text" id="bk_name" placeholder="Your Name"></div>
       <div class="fg"><input type="email" id="bk_email" placeholder="Enter Your Email"></div>
       <div class="fg"><input type="tel" id="bk_phone" placeholder="+91-0000-000-000"></div>
-      <div class="fg-check"><input type="checkbox" id="bk_policy" checked><label for="bk_policy" id="bkformCheckLabel" data-ts="bkform_privacy_text">By checking this box you are agreeing to the Eureka Trips <a href="#">Privacy Policy</a>.</label></div>
+      <div class="fg-check"><input type="checkbox" id="bk_policy" checked><label for="bk_policy" id="bkformCheckLabel" data-ts="bkform_privacy_text">By checking this box you are agreeing to the Eureka Trips <a href="privacy-policy.html">Privacy Policy</a>.</label></div>
       <button class="btn-form" onclick="submitBooking()"><span id="bkformBtnText" data-ts="bkform_btn_text">Subscribe now</span> <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </div>
   </div>
@@ -3083,13 +3084,12 @@ async function applySettings() {
   setText('bkformDescEl', s.bkform_desc);
   if (s.bkform_name_placeholder) document.getElementById('bk_name').placeholder = s.bkform_name_placeholder;
   applyPlaceholderTypography('bk_name', 'bkform_name_placeholder');
-  if (s.bkform_email_placeholder) document.getElementById('bk_email').placeholder = s.bkform_email_placeholder;
   applyPlaceholderTypography('bk_email', 'bkform_email_placeholder');
   if (s.bkform_phone_placeholder) document.getElementById('bk_phone').placeholder = s.bkform_phone_placeholder;
   applyPlaceholderTypography('bk_phone', 'bkform_phone_placeholder');
   if (s.bkform_privacy_text) {
     var lbl = document.getElementById('bkformCheckLabel');
-    if (lbl) { lbl.innerHTML = esc(s.bkform_privacy_text) + ' <a href="#">Privacy Policy</a>.'; applyElementTypography(lbl); }
+    if (lbl) { lbl.innerHTML = esc(s.bkform_privacy_text) + ' <a href="privacy-policy.html">Privacy Policy</a>.'; applyElementTypography(lbl); }
   }
   setText('bkformBtnText', cleanSubscribeCopy(s.bkform_btn_text));
 
@@ -3135,12 +3135,13 @@ function groupTripPublicPath(id) {
 
 async function applyTrips() {
   var rows = await sbGet('group_trips', 'active=eq.true&order=sort_order.asc');
+  var cardDates = await loadGroupTripCardDates(rows, sbGet);
   if (!rows.length) return;
   TRIPS = onlyHomeFeaturedTrips(rows.map(function(r) {
     var gallery = (r.card_gallery_images && r.card_gallery_images.length) ? r.card_gallery_images : (r.card_image_url ? [r.card_image_url] : []);
     return {
       id: r.id, name: r.title, route: r.route, dur: r.duration_label, price: r.price || 0,
-      dates: r.card_dates ? [r.card_dates] : [], tags: r.tags || [], hot: r.hot, trending: r.trending,
+      dates: cardDates.get(r.id) || [], tags: r.tags || [], hot: r.hot, trending: r.trending,
       page: groupTripPublicPath(r.id),
       img: r.card_image_url, gallery: gallery, location: r.card_location
     };
@@ -3177,7 +3178,13 @@ async function applyWhyCards() {
   var stack = document.getElementById('whyStack');
   if (!stack) return;
   stack.innerHTML = rows.map(function(r) {
-    var btn = r.button_text ? '<a href="' + esc(r.button_link || '#') + '" class="why-card-btn" data-ts="why_card_button_text">' + esc(r.button_text) + '</a>' : '';
+    var link = String(r.button_link || '').trim();
+    if (!link || link === '#') {
+      link = /\bdeposit\b/i.test((r.title || '') + ' ' + (r.description || ''))
+        ? 'terms-conditions.html#booking-and-payments'
+        : 'contact-us.html';
+    }
+    var btn = r.button_text ? '<a href="' + esc(link) + '" class="why-card-btn" data-ts="why_card_button_text">' + esc(r.button_text) + '</a>' : '';
     return '<div class="why-card"><div class="why-card-txt"><div class="why-card-ttl">' + stripOuterParagraph(r.title || '') + '</div><div class="why-card-desc">' + stripOuterParagraph(r.description || '') + '</div>' + btn + '</div><div class="why-card-img"><img loading="lazy" src="' + esc(r.image_url || '') + '" alt="' + esc(r.title) + '"></div></div>';
   }).join('');
   applyAllTaggedTypography();

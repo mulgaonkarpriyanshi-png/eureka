@@ -888,14 +888,14 @@ img{display:block;max-width:100%}
     <div class="tsta-eyebrow" id="tstaEyebrow" data-ts="ba_asia_eyebrow"></div>
     <h2 class="tsta-h2" id="tstaH2" data-ts="ba_asia_heading"></h2>
     <div class="tsta-grid" id="tstaGrid">
-      <a class="tsta-card" href="destinations.html#bali"><img src="https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Bali" loading="lazy" decoding="async"><div class="tsta-label">Bali</div></a>
-      <a class="tsta-card" href="destinations.html"><img src="https://images.unsplash.com/photo-1514282401047-d79a71a590e8?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Maldives" loading="lazy" decoding="async"><div class="tsta-label">Maldives</div></a>
-      <a class="tsta-card" href="destinations.html"><img src="https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Singapore" loading="lazy" decoding="async"><div class="tsta-label">Singapore</div></a>
-      <a class="tsta-card" href="destinations.html"><img src="https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Japan" loading="lazy" decoding="async"><div class="tsta-label">Japan</div></a>
-      <a class="tsta-card" href="destinations.html#vietnam"><img src="https://images.unsplash.com/photo-1583417319070-4a69db38a482?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Vietnam" loading="lazy" decoding="async"><div class="tsta-label">Vietnam</div></a>
-      <a class="tsta-card" href="destinations.html#thailand"><img src="https://images.unsplash.com/photo-1552465011-b4e21bf6e79a?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Thailand" loading="lazy" decoding="async"><div class="tsta-label">Thailand</div></a>
-      <a class="tsta-card" href="destinations.html#srilanka"><img src="https://images.unsplash.com/photo-1546708973-b339540b5162?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Sri Lanka" loading="lazy" decoding="async"><div class="tsta-label">Srilanka</div></a>
-      <a class="tsta-card" href="trip-page.html"><img src="https://images.unsplash.com/photo-1518509562904-e7ef99cdcc86?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Philippines" loading="lazy" decoding="async"><div class="tsta-label">Philippines</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Bali#tribe"><img src="https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Bali" loading="lazy" decoding="async"><div class="tsta-label">Bali</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Maldives#tribe"><img src="https://images.unsplash.com/photo-1514282401047-d79a71a590e8?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Maldives" loading="lazy" decoding="async"><div class="tsta-label">Maldives</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Singapore#tribe"><img src="https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Singapore" loading="lazy" decoding="async"><div class="tsta-label">Singapore</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Japan#tribe"><img src="https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Japan" loading="lazy" decoding="async"><div class="tsta-label">Japan</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Vietnam#tribe"><img src="https://images.unsplash.com/photo-1583417319070-4a69db38a482?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Vietnam" loading="lazy" decoding="async"><div class="tsta-label">Vietnam</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Thailand#tribe"><img src="https://images.unsplash.com/photo-1552465011-b4e21bf6e79a?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Thailand" loading="lazy" decoding="async"><div class="tsta-label">Thailand</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Sri%20Lanka#tribe"><img src="https://images.unsplash.com/photo-1546708973-b339540b5162?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Sri Lanka" loading="lazy" decoding="async"><div class="tsta-label">Srilanka</div></a>
+      <a class="tsta-card" href="custom-trips.html?destination=Philippines#tribe"><img src="https://images.unsplash.com/photo-1518509562904-e7ef99cdcc86?w=500&q=80&auto=format&fm=webp&fit=crop" alt="Philippines" loading="lazy" decoding="async"><div class="tsta-label">Philippines</div></a>
     </div>
     <div class="tsta-dots" id="tstaDots" aria-label="Destination guide pages"></div>
   </div>
@@ -1485,12 +1485,36 @@ function submitBookingPopup(e){
   closeBookingPopup();
   return false;
 }
+var privateDestination = (new URLSearchParams(window.location.search).get('destination') || '').trim();
+
+function privateDestinationMatches(trip, destination) {
+  function normalize(value) {
+    return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  }
+  var key = normalize(destination);
+  var aliases = {
+    philippines: ['philippine', 'palawan', 'manila', 'cebu', 'elnido'],
+    malaysia: ['malaysia', 'kualalumpur', 'langkawi', 'penang'],
+    bali: ['bali', 'seminyak', 'ubud', 'gili'],
+    vietnam: ['vietnam', 'hanoi', 'saigon', 'halong', 'phuquoc'],
+    thailand: ['thailand', 'bangkok', 'phuket', 'krabi'],
+    srilanka: ['srilanka', 'colombo', 'mirissa']
+  };
+  var fields = [trip.destination_slug, trip.name, trip.route, trip.id, trip.page_slug].map(normalize);
+  var terms = Object.hasOwn(aliases, key) ? aliases[key] : [key];
+  return key && terms.some(function(term) {
+    return fields.some(function(field) { return field.includes(term); });
+  });
+}
+
 function tribeRender(){
   var track=document.getElementById('tribeTrack');
   if(!track) return;
   var list = TRIBE_TRIPS; /* country filtering dropped — custom_tour_cards has no country field */
   if(!list.length){
-    track.innerHTML='<div style="padding:2rem;color:var(--body);font-family:\'Poppins\',sans-serif">No trips found yet — check back soon!</div>';
+    track.innerHTML = privateDestination
+      ? '<div style="padding:2rem">No private tours are listed for this destination yet. <a href="#plan">Plan a custom trip</a>.</div>'
+      : '<div style="padding:2rem">No trips found yet — check back soon!</div>';
     return;
   }
   track.innerHTML = list.map(buildCustomTourCardHTML).join('');
@@ -1835,7 +1859,12 @@ async function applyBuildAdventureContent() {
   var asiaRows = await sbGet('asia_cards', 'active=eq.true&order=sort_order.asc');
   if (asiaRows.length) {
     document.getElementById('tstaGrid').innerHTML = asiaRows.map(function(c) {
-      return '<a class="tsta-card" href="' + esc(c.link||'#') + '"><img src="' + esc(c.image_url||'') + '" alt="' + esc(stripOuterParagraph(c.name||'').replace(/<[^>]*>/g,'')) + '" loading="lazy" decoding="async"><div class="tsta-label">' + stripOuterParagraph(c.name||'') + '</div></a>';
+      var name = stripOuterParagraph(c.name || '').replace(/<[^>]*>/g, '').trim();
+      var link = String(c.link || '').trim();
+      if (!link || link === '#' || /(?:^|\/)destinations\.html(?:[?#]|$)|(?:^|\/)trip-page\.html(?:#.*)?$/i.test(link)) {
+        link = 'custom-trips.html?destination=' + encodeURIComponent(name) + '#tribe';
+      }
+      return '<a class="tsta-card" href="' + esc(link) + '"><img src="' + esc(c.image_url||'') + '" alt="' + esc(name) + '" loading="lazy" decoding="async"><div class="tsta-label">' + stripOuterParagraph(c.name||'') + '</div></a>';
     }).join('');
   }
   initAsiaCardsCarousel();
@@ -1848,6 +1877,25 @@ async function applyBuildAdventureContent() {
   var tribeRows = await sbGet('custom_tour_cards', 'active=eq.true&order=sort_order.asc');
   if (tribeRows.length) {
     TRIBE_TRIPS = tribeRows;
+  }
+  if (privateDestination) {
+    var privateTrips = await sbGet('trips', 'active=eq.true&order=sort_order.asc');
+    TRIBE_TRIPS = privateTrips.filter(function(trip) {
+      return privateDestinationMatches(trip, privateDestination);
+    }).map(function(trip) {
+      return {
+        id: trip.id, page_slug: trip.page_slug, title: trip.name,
+        image_url: trip.image_url, location_text: trip.route,
+        duration_label: trip.duration_label,
+        price_text: Number(trip.price) > 0 ? Number(trip.price).toLocaleString('en-IN') : 'On request'
+      };
+    });
+    document.getElementById('tribeH2').textContent = 'Private tours in ' + privateDestination;
+    var clear = document.createElement('a');
+    clear.href = 'custom-trips.html#tribe';
+    clear.textContent = 'View all private tours';
+    document.getElementById('tribeH2').after(clear);
+    document.getElementById('moreTrips').hidden = true;
   }
 
   /* ── STATS BAR ── */

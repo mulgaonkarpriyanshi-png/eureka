@@ -186,7 +186,8 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
 .cu-form-ov{position:absolute;inset:0;background:linear-gradient(110deg,rgba(1,58,56,.9) 0%,rgba(1,58,56,.72) 48%,rgba(0,0,0,.58) 100%)}
 .cu-form-in{position:relative;z-index:2;max-width:1280px;margin:0 auto;padding:clamp(3rem,6vw,5rem) clamp(1.25rem,4vw,3rem);display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,4vw,4rem);align-items:center}
 .cu-form-card{border-radius:20px}
-.cu-form-panel h3{font-family:'Poppins',sans-serif;font-size:42px;font-weight:600;color:#3A3B3B;letter-spacing:-1px;line-height:1.15;margin-bottom:1.25rem}
+.cu-form-panel h3{font-family:'Poppins',sans-serif;font-size:clamp(24px,2.4vw,32px);font-weight:600;color:#3A3B3B;letter-spacing:-.5px;line-height:1.25;margin-bottom:1.25rem}
+#cuFormCardHeading,#cuFormCardHeading *{font-size:clamp(24px,2.4vw,32px)!important;line-height:1.25!important}
 .cu-form-panel{background:#fff;border-radius:14px;padding:clamp(1.25rem,2vw,1.5rem);box-shadow:var(--sh3)}
 .cu-form-row{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem}
 .cu-form-group label{display:block;font-size:12.5px;font-weight:700;color:#111;margin-bottom:.4rem}
@@ -199,29 +200,31 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
 .cu-form-btn:hover{background:#F5713F}
 .cu-form-txt h2{font-family:'Proxima Nova Light','Poppins',sans-serif;font-size:35px;font-weight:600;font-style:normal;color:rgb(255,255,255);text-align:center;line-height:35px;margin-bottom:1.5rem}
 .cu-form-txt p{font-family:'apfel-grotezk','Poppins',sans-serif;font-size:18px;font-weight:400;font-style:normal;line-height:28px;color:#FFFFFF;margin-bottom:1.75rem}
-.cu-form-checks{display:grid;grid-template-columns:1fr 1fr;gap:1rem 2rem;margin-bottom:2rem}
+.cu-form-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 2rem;margin-bottom:2rem}
+.cu-form-checks:has(> :only-child){grid-template-columns:minmax(0,1fr)}
 .cu-mobile-checks{display:none}
 .cu-check-item{display:flex;align-items:center;gap:.65rem;font-family:'apfel-grotezk','Poppins',sans-serif;font-size:18px;font-weight:600;font-style:normal;color:#FFFFFF;line-height:18px}
 .cu-check-icon{width:26px;height:26px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .cu-check-icon svg{width:17px;height:17px;fill:none;stroke:var(--teal-d);stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round}
-.cu-check-item span{font-family:'apfel-grotezk','Poppins',sans-serif;font-weight:600;font-size:18px;line-height:18px;color:#FFFFFF}
+.cu-check-item > span:last-child{min-width:0;overflow-wrap:anywhere;font-family:'Poppins',sans-serif!important;font-weight:600!important;font-size:16px!important;line-height:1.45!important;color:#fff!important}
 .cu-form-urgent{font-family:'Poppins',sans-serif;font-size:18px;font-weight:400;font-style:normal;color:#FFFFFF;line-height:28px}
 .cu-form-urgent strong{color:#FF8A66}
 
 /* ─────────────────────────────────────────
    BOOK WITH CONFIDENCE — same marquee as Home
 ───────────────────────────────────────── */
-.cu-trust-sec{background:#fff;padding:clamp(2.5rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem);text-align:center;overflow:hidden}
+.cu-trust-sec{background:#eaf8f8;padding:clamp(2.5rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem);text-align:center;overflow:hidden}
 .reviews-confidence{text-align:center;margin:0 auto;overflow:hidden}
-.reviews-confidence h3{
-  font-family:'Apfel Grotezk','Poppins',sans-serif;
-  font-size:42px;font-weight:700;color:#3A3B3B;
-  margin-bottom:.6rem;letter-spacing:.2px;
+#cuTrustHeading{
+  font-family:'Poppins',sans-serif;
+  font-style:normal;font-size:36px;font-weight:600;color:#3a3b3b;
+  margin:0 0 .6rem;letter-spacing:0;line-height:58px;text-align:center;
 }
+@media(max-width:768px){#cuTrustHeading{font-size:32px;line-height:35px}}
 .confidence-marquee{position:relative;max-width:760px;margin:0 auto;padding:.15rem 0;overflow:hidden}
 .confidence-marquee::before,.confidence-marquee::after{content:"";position:absolute;top:0;bottom:0;width:64px;z-index:2;pointer-events:none}
-.confidence-marquee::before{left:0;background:linear-gradient(90deg,#fff 0%,rgba(255,255,255,0) 100%)}
-.confidence-marquee::after{right:0;background:linear-gradient(270deg,#fff 0%,rgba(255,255,255,0) 100%)}
+.confidence-marquee::before{left:0;background:linear-gradient(90deg,#eaf8f8,transparent)}
+.confidence-marquee::after{right:0;background:linear-gradient(270deg,#eaf8f8,transparent)}
 .confidence-track{display:flex;width:max-content;animation:confidence-scroll 34s linear infinite}
 .confidence-marquee:hover .confidence-track{animation-play-state:paused}
 .confidence-set{display:flex;align-items:center;gap:clamp(1.5rem,3vw,2.25rem);padding:0 clamp(.75rem,2vw,1.25rem)}
@@ -233,6 +236,7 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
 .cu-cards{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:clamp(1.5rem,3vw,2rem)}
 .cu-card{background:#F1F9F9;border-radius:20px;padding:clamp(2rem,3vw,2.5rem) clamp(1.5rem,2.5vw,2rem);text-align:center;display:flex;flex-direction:column;align-items:center}
 .cu-card-icon{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#FFC07A,#FF8A4C);display:flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:1.25rem}
+.cu-card-icon svg{width:32px;height:32px;fill:none;stroke:#333;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cu-card-title{font-family:'apfel-grotezk','Poppins',sans-serif;font-size:28px;font-weight:500;font-style:normal;color:rgb(0,0,0);line-height:28px;margin-bottom:.9rem}
 .cu-card-desc{font-family:'apfel-grotezk','Poppins',sans-serif;font-size:18px;font-weight:400;font-style:normal;color:rgb(0,0,0);line-height:22px;margin-bottom:1.5rem;max-width:280px}
 .cu-card-btn{display:inline-flex;align-items:center;justify-content:center;padding:15px 20px;border:1px solid #ADADAD;border-radius:50px;font-family:'Proxima Nova Light','Poppins',sans-serif;font-weight:600;font-size:16px;line-height:1;color:#000000;fill:#000000;background:transparent;transition:all .2s;margin-top:auto}
@@ -426,7 +430,7 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
   .cu-form-txt h2,.cu-form-txt p,.cu-form-txt .cu-form-checks{display:none}
   .cu-mobile-checks{display:flex;flex-wrap:wrap;gap:.45rem;margin:1rem 0 0}
   .cu-check-item{width:auto;min-width:0;align-items:center;gap:.3rem;padding:.3rem .45rem;border-radius:14px;background:#F3F1EF}
-  .cu-check-item span:not(.cu-check-icon){color:#3A3B3B;font-size:9px;line-height:1.2;white-space:nowrap}
+  .cu-mobile-checks .cu-check-item > span:last-child{color:#3a3b3b!important;font-size:12px!important;line-height:1.35!important;white-space:normal}
   .cu-check-icon{width:20px;height:20px;background:#fff}
   .cu-check-icon svg{width:13px;height:13px;stroke:var(--teal-d);stroke-width:2.7}
   .cu-form-card{order:2}
@@ -525,19 +529,19 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
     <h2 class="cu-touch-h" id="cuTouchHeading" data-ts="contact_touch_heading"></h2>
     <div class="cu-cards">
       <div class="cu-card">
-        <div class="cu-card-icon" id="cuCard1Icon"></div>
+        <div class="cu-card-icon" id="cuCard1Icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8 8 0 0 1-8 8H9l-5 2v-5a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/><path d="M8 10h8m-8 4h5"/></svg></div>
         <div class="cu-card-title" id="cuCard1Title" data-ts="contact_card1_title"></div>
         <p class="cu-card-desc" id="cuCard1Desc" data-ts="contact_card1_desc"></p>
         <button class="cu-card-btn" id="cuCard1Btn" onclick="openWA('Hi EUREKA Trips! I have a question.')"></button>
       </div>
       <div class="cu-card">
-        <div class="cu-card-icon" id="cuCard2Icon"></div>
+        <div class="cu-card-icon" id="cuCard2Icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 6 2 2 4-4"/></svg></div>
         <div class="cu-card-title" id="cuCard2Title" data-ts="contact_card2_title"></div>
         <p class="cu-card-desc" id="cuCard2Desc" data-ts="contact_card2_desc"></p>
         <a class="cu-card-btn" id="cuCard2Btn" href="about-us.html#faqs"></a>
       </div>
       <div class="cu-card">
-        <div class="cu-card-icon" id="cuCard3Icon"></div>
+        <div class="cu-card-icon" id="cuCard3Icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3H5a2 2 0 0 0-2 2 16 16 0 0 0 16 16 2 2 0 0 0 2-2v-2l-5-2-2 2a12 12 0 0 1-7-7l2-2Z"/></svg></div>
         <div class="cu-card-title" id="cuCard3Title" data-ts="contact_card3_title"></div>
         <p class="cu-card-desc" id="cuCard3Desc" data-ts="contact_card3_desc"></p>
         <a class="cu-card-btn" id="cuCard3Btn" href="booking-page.html"></a>
@@ -553,7 +557,7 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
   <div class="cu-form-in">
     <div class="cu-form-card">
       <div class="cu-form-panel">
-        <h3 id="cuFormCardHeading" data-ts="contact_form_card_heading"></h3>
+        <h3 id="cuFormCardHeading" data-ts="contact_form_card_heading">Send Us a Message</h3>
         <div class="cu-form-row">
           <div class="cu-form-group">
             <label for="cu_name">Full Name</label>
@@ -595,7 +599,7 @@ section{padding:clamp(2rem,4vw,3.5rem) clamp(1.25rem,4vw,3rem)}
 <!-- BOOK WITH CONFIDENCE -->
 <section class="cu-trust-sec">
   <div class="reviews-confidence">
-    <h3 id="cuTrustHeading" data-ts="contact_trust_heading">Book with confidence</h3>
+    <h3 id="cuTrustHeading" data-ts="confidence_heading">Book with confidence</h3>
     <div class="confidence-marquee" aria-label="Trusted travel and review logos">
       <div class="confidence-track">
         <div class="confidence-set">
@@ -929,15 +933,21 @@ async function loadContactUsPageData() {
 
   /* ── GET IN TOUCH CARDS ── */
   setText('cuTouchHeading', s.contact_touch_heading);
-  setText('cuCard1Icon', s.contact_card1_icon);
+  if (String(s.contact_card1_icon || '').replace(/<[^>]*>|&nbsp;/gi, '').trim()) {
+    setText('cuCard1Icon', s.contact_card1_icon);
+  }
   setText('cuCard1Title', s.contact_card1_title);
   setText('cuCard1Desc', s.contact_card1_desc);
   setText('cuCard1Btn', s.contact_card1_btn_text);
-  setText('cuCard2Icon', s.contact_card2_icon);
+  if (String(s.contact_card2_icon || '').replace(/<[^>]*>|&nbsp;/gi, '').trim()) {
+    setText('cuCard2Icon', s.contact_card2_icon);
+  }
   setText('cuCard2Title', s.contact_card2_title);
   setText('cuCard2Desc', s.contact_card2_desc);
   setContactCardCta('cuCard2Btn', s.contact_card2_btn_text, s.contact_card2_btn_link);
-  setText('cuCard3Icon', s.contact_card3_icon);
+  if (String(s.contact_card3_icon || '').replace(/<[^>]*>|&nbsp;/gi, '').trim()) {
+    setText('cuCard3Icon', s.contact_card3_icon);
+  }
   setText('cuCard3Title', s.contact_card3_title);
   setText('cuCard3Desc', s.contact_card3_desc);
   setContactCardCta('cuCard3Btn', s.contact_card3_btn_text, s.contact_card3_btn_link);
@@ -957,7 +967,7 @@ async function loadContactUsPageData() {
   }
 
   /* ── TRUST SECTION ── */
-  setText('cuTrustHeading', s.contact_trust_heading);
+  setText('cuTrustHeading', s.confidence_heading);
   if (s.contact_google_rating) {
     var gEl = document.getElementById('cuGoogleRating');
     if (gEl) gEl.innerHTML = esc(s.contact_google_rating) + ' <span class="cu-stars">★★★★★</span>';
