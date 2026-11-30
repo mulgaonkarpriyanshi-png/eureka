@@ -197,7 +197,7 @@ tr:hover td{background:var(--cream)}
 .trip-editor-workspace{display:grid;grid-template-columns:minmax(300px,25%) minmax(0,75%);gap:14px;align-items:start;position:relative}
 .trip-editor-form{min-width:0}
 .trip-editor-workspace.canva-phase1 .trip-editor-form{max-height:calc(100vh - 126px);overflow:auto;padding-right:4px}
-.trip-editor-workspace.canva-phase1 .trip-editor-form .btn-save{display:none!important}
+.trip-editor-workspace.canva-phase1 .trip-editor-form .btn-save:not(#globalImageRun){display:none!important}
 .trip-editor-workspace.canva-phase1 .trip-editor-form button[onclick^="save"],
 .trip-editor-workspace.canva-phase1 .trip-editor-form button[onclick^="delete"],
 .trip-editor-workspace.canva-phase1 .trip-editor-form button[onclick*="addItineraryDay"],
