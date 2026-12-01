@@ -1307,14 +1307,70 @@ async function dropCanvaPreviewImage(event, node) {
     selectCanvaImage({node:node,inputId:input.id,key:node.dataset.canvaKey});
   } catch(error) {toast(error.message,'error');}
 }
+function bindCanvaImageSurface(node, surface) {
+  var select = function() {
+    selectCanvaImage({node:node,surface:surface,inputId:node.dataset.canvaInputId,key:node.dataset.canvaKey});
+  };
+  surface.addEventListener('click',function(event){
+    if (surface.id==='tripHero' && event.target.closest('a,button,input,[contenteditable="true"],[data-canva-inline-bound]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    select();
+  },true);
+  surface.addEventListener('dragover',function(event){
+    if (!Array.from(event.dataTransfer.types).some(function(type){return ['Files','text/uri-list','text/plain'].includes(type);})) return;
+    event.preventDefault();
+    surface.classList.add('canva-drop-target');
+  });
+  surface.addEventListener('dragleave',function(event){
+    if (!surface.contains(event.relatedTarget)) surface.classList.remove('canva-drop-target');
+  });
+  surface.addEventListener('drop',function(event){
+    surface.classList.remove('canva-drop-target');
+    dropCanvaPreviewImage(event,node);
+  });
+}
 function enableCanvaPreviewImages(kind){
   var frame=document.getElementById('tripPreviewFrame'),doc=frame&&frame.contentDocument;if(!doc)return;var map=canvaPreviewImageMap(kind,doc),nodes=[];
   Object.keys(map).forEach(function(key){var node=null;if(key.indexOf('__day')===0)node=doc.querySelectorAll('#dayPhotos img')[Number(key.replace('__day',''))];else if(key.indexOf('__reel_row1_')===0)node=doc.querySelectorAll('#sgTrack1 img')[Number(key.replace('__reel_row1_',''))];else if(key.indexOf('__reel_row2_')===0)node=doc.querySelectorAll('#sgTrack2 img')[Number(key.replace('__reel_row2_',''))];else if(key.indexOf('__highlight_')===0)node=doc.querySelectorAll('#gtSliderTrack img')[Number(key.replace('__highlight_',''))];else if(key.indexOf('__accom_')===0)node=doc.querySelectorAll('#gtAccomGalleryEl img')[Number(key.replace('__accom_',''))];else if(key.indexOf('__gtday_')===0){var day=doc.querySelectorAll('#gtDaysContainer .gt-day')[Number(key.replace('__gtday_',''))];node=day&&day.querySelector('.gt-day-img img');}else node=doc.getElementById(key);if(node)nodes.push({node:node,inputId:map[key],key:key});});
-  nodes.forEach(function(item){var node=item.node;node.dataset.canvaKey=item.key;node.dataset.canvaInputId=item.inputId;if(node.dataset.canvaImageBound)return;node.dataset.canvaImageBound='1';node.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();selectCanvaImage({node:node,inputId:node.dataset.canvaInputId,key:node.dataset.canvaKey});});node.addEventListener('dragover',function(e){e.preventDefault();node.classList.add('canva-drop-target');});node.addEventListener('dragleave',function(){node.classList.remove('canva-drop-target');});node.addEventListener('drop',function(e){dropCanvaPreviewImage(e,node);});
+  if(!doc.getElementById('canva-image-surface-style')){
+    var style=doc.createElement('style');
+    style.id='canva-image-surface-style';
+    style.textContent='.canva-drop-target{outline:3px dashed #00aaa5!important;outline-offset:-5px}.canva-image-selected{outline:3px solid #00aaa5!important;outline-offset:-4px}.canva-change-image{position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#fff;color:#006b67;border:1px solid #008780;border-radius:8px;padding:8px 12px;font:600 14px system-ui;box-shadow:0 3px 14px #0003}.canva-change-image summary{cursor:pointer}.canva-change-image button{display:block;width:100%;padding:8px;text-align:left;background:#fff;color:inherit;border:0;cursor:pointer}.canva-change-image button:hover,.canva-change-image button:focus-visible{background:#e6f6f4}';
+    doc.head.appendChild(style);
+  }
+  nodes.forEach(function(item){var node=item.node;node.dataset.canvaKey=item.key;node.dataset.canvaInputId=item.inputId;if(node.dataset.canvaImageBound)return;node.dataset.canvaImageBound='1';
+    var surface=item.key==='heroImgEl'?doc.getElementById('tripHero'):node.closest('.gt-photo,.gt-day-img');
+    bindCanvaImageSurface(node,surface||node);
     var start=null;node.addEventListener('pointerdown',function(e){if(!node.classList.contains('canva-image-selected'))return;start={x:e.clientX,y:e.clientY,base:getCanvaImageStyle(node.dataset.canvaKey)};node.setPointerCapture(e.pointerId);});node.addEventListener('pointermove',function(e){if(!start)return;var s=getCanvaImageStyle(node.dataset.canvaKey);s.x=Math.max(0,Math.min(100,start.base.x+(e.clientX-start.x)/2));s.y=Math.max(0,Math.min(100,start.base.y+(e.clientY-start.y)/2));applyCanvaImageStyle(node,s);});node.addEventListener('pointerup',function(){if(start){start=null;scheduleCanvaDraftSave();}});
   });
 }
-function selectCanvaImage(item){var frame=document.getElementById('tripPreviewFrame'),doc=frame&&frame.contentDocument;if(doc)doc.querySelectorAll('.canva-image-selected').forEach(function(x){x.classList.remove('canva-image-selected');});CANVA_SELECTED_IMAGE=item;item.node.classList.add('canva-image-selected');focusCanvaAdminField(item.inputId);var tools=document.getElementById('canvaImageTools');if(tools)tools.classList.add('show');}
+function selectCanvaImage(item){
+  var doc=item.node.ownerDocument;
+  doc.querySelectorAll('.canva-image-selected').forEach(function(node){node.classList.remove('canva-image-selected');});
+  var previous=doc.querySelector('.canva-change-image');
+  if(previous)previous.remove();
+  CANVA_SELECTED_IMAGE=item;
+  item.node.classList.add('canva-image-selected');
+  var surface=item.surface||(item.key==='heroImgEl'?doc.getElementById('tripHero'):item.node.closest('.gt-photo,.gt-day-img'))||item.node;
+  surface.classList.add('canva-image-selected');
+  var menu=doc.createElement('details');
+  menu.className='canva-change-image';
+  var label=doc.createElement('summary');
+  label.textContent=item.key==='heroImgEl'?'Change background':'Change image';
+  menu.appendChild(label);
+  [['upload','Computer'],['gallery','Website gallery'],['drive','Google Drive'],['stock','Stock photos']].forEach(function(source){
+    var button=doc.createElement('button');
+    button.type='button';
+    button.textContent=source[1];
+    button.addEventListener('click',function(){menu.open=false;canvaChooseImageSource(source[0]);});
+    menu.appendChild(button);
+  });
+  doc.body.appendChild(menu);
+  focusCanvaAdminField(item.inputId);
+  var tools=document.getElementById('canvaImageTools');
+  if(tools)tools.classList.add('show');
+}
 function canvaChooseImageSource(source){
   if(!CANVA_SELECTED_IMAGE)return;var input=document.getElementById(CANVA_SELECTED_IMAGE.inputId),field=input&&input.closest('[data-image-field="1"]');if(!input||!field)return;
   focusCanvaAdminField(input.id);if(source==='upload'){var file=document.getElementById(input.id+'_file');if(file)file.click();return;}
@@ -1352,7 +1408,12 @@ function scheduleTripPreviewSync(target, kind) {
 }
 function previewSetText(doc, id, value) { var el=doc.getElementById(id); if(el&&(!CANVA_INLINE_EDIT||CANVA_INLINE_EDIT.node!==el))el.textContent=value||''; }
 function previewSetHtml(doc, id, value) { var el=doc.getElementById(id); if(el&&(!CANVA_INLINE_EDIT||CANVA_INLINE_EDIT.node!==el))el.innerHTML=value||''; }
-function previewSetImage(doc, id, value) { var el=doc.getElementById(id); if(el&&value){el.src=value;el.style.display='';} }
+function previewSetImage(doc, id, value) {
+  var el=doc.getElementById(id);
+  if(!el)return;
+  if(value){el.src=value;el.style.display='';}
+  else el.removeAttribute('src');
+}
 function syncPrivatePreviewList(doc,listId,value,isExclusion){
   var host=doc.getElementById(listId);if(!host)return;var lines=String(value).split(/\n+/).map(function(x){return x.trim();}).filter(Boolean),list=isExclusion?(host.querySelector('ul')||host.appendChild(doc.createElement('ul'))):host,items=[].slice.call(list.querySelectorAll(':scope > li'));
   var existingIcon=items.map(function(li){var icon=li.querySelector(':scope > .li-ic');return icon&&icon.outerHTML;}).filter(Boolean)[0];
