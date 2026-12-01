@@ -730,10 +730,6 @@ async function runGlobalImageFill() {
         var conciseQuery=isHero?context.destination:queryWords.join(' ');
         var orientation=fieldTargetRatio(field)<.9?'vertical':'horizontal';
         var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:orientation,page:1}); items=sr.items||[];
-        if(isHero&&!items.length&&context.country&&context.country!==conciseQuery){
-          sr=await imageLibraryRequest({mode:'stock_search',query:context.country,orientation:orientation,page:1});
-          items=sr.items||[];
-        }
         var relevanceWords=queryWords.filter(function(w){return !/^(travel|scenic|iconic|landscape|destination|view|friends|candid|local)$/i.test(w);});
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
@@ -744,11 +740,20 @@ async function runGlobalImageFill() {
       } else items=gallery||[];
       items=items.filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       var previewUrl='';
-      for(var attempt=0;attempt<4&&items.length;attempt++){
-        item=pickBestImage(items,field,used);
-        var candidate=source==='gallery'?item.url:item.thumb||item.url;
-        if(await imageNaturalRatio(candidate,previewDoc)){previewUrl=candidate;break;}
-        items=items.filter(function(photo){return photo!==item;});
+      var fallbackQueries=source==='stock'&&field.dataset.imageInput==='tp_img'
+        ? [context.destination+' skyline',context.country].filter(function(query){return query&&query!==conciseQuery;})
+        : [];
+      while(true){
+        for(var attempt=0;attempt<4&&items.length;attempt++){
+          item=pickBestImage(items,field,used);
+          if(!item)break;
+          var candidate=source==='gallery'?item.url:item.thumb||item.url;
+          if(await imageNaturalRatio(candidate,previewDoc)){previewUrl=candidate;break;}
+          items=items.filter(function(photo){return photo!==item;});
+        }
+        if(previewUrl||!fallbackQueries.length)break;
+        var fallback=await imageLibraryRequest({mode:'stock_search',query:fallbackQueries.shift(),orientation:orientation,page:1});
+        items=(fallback.items||[]).filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       }
       if(!previewUrl){
         if(field.dataset.imageInput==='tp_img')heroFailed=true;
