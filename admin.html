@@ -585,7 +585,8 @@ function imageIntentContext() {
   }
   var title = first(['tp_name','gt_title','tp_dtitle','gt_dtitle']);
   var route = first(['tp_route','gt_waypoints','gt_detail_route','gt_route']);
-  var destination = (route || title || 'travel destination').split(/[|•,–—]/)[0].trim();
+  var destination = (route || title || 'travel destination').split(/[|•,–—]/)[0].trim()
+    .replace(/\bho chi?n? minh\b(?: city)?/i,'Ho Chi Minh City');
   var detail = first(['tp_dtitle','gt_dtitle','tp_overview','gt_detaildesc']);
   var countryMatch = (title+' '+route+' '+detail).match(/\b(Vietnam|Indonesia|Thailand|Philippines|Malaysia|Singapore|Sri Lanka|India|Egypt|Japan|Cambodia|Laos|Bhutan|Nepal|Maldives|UAE|Dubai)\b/i);
   return { title:title, route:route, destination:destination || title || 'travel destination', country:countryMatch?countryMatch[0]:'' };
@@ -696,12 +697,20 @@ async function runGlobalImageFill() {
       var field=fields[i], intent=imageIntentForField(field,i), item=null, items=[];
       globalImageNote('Finding '+(i+1)+' of '+fields.length+': '+intent+'…');
       if(source==='stock'){
-        var queryWords=imageSearchWords(intent,7), conciseQuery=queryWords.join(' ');
-        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:fieldTargetRatio(field)<.9?'vertical':'horizontal',page:1}); items=sr.items||[];
+        var isHero=field.dataset.imageInput==='tp_img';
+        var context=isHero?imageIntentContext():null;
+        var queryWords=imageSearchWords(intent,7);
+        var conciseQuery=isHero?context.destination:queryWords.join(' ');
+        var orientation=fieldTargetRatio(field)<.9?'vertical':'horizontal';
+        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:orientation,page:1}); items=sr.items||[];
+        if(isHero&&!items.length&&context.country&&context.country!==conciseQuery){
+          sr=await imageLibraryRequest({mode:'stock_search',query:context.country,orientation:orientation,page:1});
+          items=sr.items||[];
+        }
         var relevanceWords=queryWords.filter(function(w){return !/^(travel|scenic|iconic|landscape|destination|view|friends|candid|local)$/i.test(w);});
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
-        if(items.length&&!items.some(function(x){return x.relevance>0;}))items=[];
+        if(!isHero&&items.length&&!items.some(function(x){return x.relevance>0;}))items=[];
       } else if(source==='drive') {
         var tokens=intent.toLowerCase().split(/\s+/).filter(function(w){return w.length>3;});
         items=(driveItems||[]).map(function(x){var name=String(x.name||'').toLowerCase(), relevance=tokens.reduce(function(n,w){return n+(name.indexOf(w)>=0?1:0);},0);return Object.assign({},x,{relevance:relevance});}).sort(function(a,b){return b.relevance-a.relevance;});
