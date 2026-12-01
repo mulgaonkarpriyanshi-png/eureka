@@ -711,6 +711,10 @@ async function runGlobalImageFill() {
   if(mode==='all'&&!confirm('Replace every image currently entered on this trip? The changes will stay unsaved until you use each section’s Save button.'))return;
   var button=document.getElementById('globalImageRun'), used={}, completed=0, gallery=null, driveItems=null;
   var frame=document.getElementById('tripPreviewFrame'), previewDoc=frame&&frame.contentDocument;
+  var startingValues=new Map(fields.map(function(field){
+    var input=document.getElementById(field.dataset.imageInput);
+    return [input,input.value];
+  }));
   var heroFailed=false;
   button.disabled=true; globalImageNote('Preparing '+fields.length+' image slots…');
   try {
@@ -759,6 +763,7 @@ async function runGlobalImageFill() {
         if(field.dataset.imageInput==='tp_img')heroFailed=true;
         continue;
       }
+      if(!input.isConnected||input.value!==startingValues.get(input))continue;
       var itemKey=String(item.id||item.url); used[itemKey]=1;
       if(input){
         var previousValue=input.value,previousDraft=input.dataset.draftImageUrl;
@@ -767,6 +772,7 @@ async function runGlobalImageFill() {
         var hero=input.id==='tp_img'&&previewDoc&&previewDoc.getElementById('heroImgEl');
         if(hero){
           var visible=await hero.decode().then(function(){return hero.naturalWidth>0&&hero.getAttribute('src')===previewUrl;},function(){return false;});
+          if(input.value!==previewUrl)continue;
           if(!visible){
             input.value=previousValue;
             if(previousDraft)input.dataset.draftImageUrl=previousDraft;
@@ -810,11 +816,24 @@ async function searchImageLibrary(source) {
   try { var data = await imageLibraryRequest({mode:source+'_search',query:q,page:1}); box.innerHTML = renderImageLibraryItems(data.items||[],source); }
   catch(e) { box.innerHTML = '<div class="page-hint" style="background:#fff3e8;border-color:#f4c79c;color:#8a4b10">'+esc(e.message)+'</div>'; }
 }
-function selectDraftImageLibraryItem(source, id, previewUrl, sourceUrl) {
+async function selectDraftImageLibraryItem(source, id, previewUrl, sourceUrl) {
   if (!IMAGE_LIBRARY_TARGET || !previewUrl) return;
-  var input=document.getElementById(IMAGE_LIBRARY_TARGET.inputId);
-  registerDraftImage(input,source,id,previewUrl,sourceUrl);
-  previewImg(input,IMAGE_LIBRARY_TARGET.previewId);
+  var target=IMAGE_LIBRARY_TARGET;
+  if(target.loading)return;
+  var input=document.getElementById(target.inputId);
+  if(!input||input.type==='file')return;
+  var frame=document.getElementById('tripPreviewFrame');
+  var doc=frame&&frame.contentDocument;
+  target.loading=true;
+  var url;
+  try {
+    if(await imageNaturalRatio(previewUrl,doc))url=previewUrl;
+    else if(sourceUrl&&sourceUrl!==previewUrl&&await imageNaturalRatio(sourceUrl,doc))url=sourceUrl;
+  } finally {target.loading=false;}
+  if(IMAGE_LIBRARY_TARGET!==target||!input.isConnected||!document.getElementById('modalOverlay').classList.contains('open'))return;
+  if(!url){toast('This photo could not load. Your current image was kept. Choose another photo.','error');return;}
+  registerDraftImage(input,source,id,url,sourceUrl);
+  previewImg(input,target.previewId);
   closeModal();
   toast('Draft image selected — save this section to store it','success',true);
 }
