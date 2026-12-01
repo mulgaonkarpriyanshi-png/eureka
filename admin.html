@@ -213,6 +213,8 @@ body:has(.trip-editor-workspace) #tsPreviewToggle{display:none!important}
 .canva-photo-fill{position:relative}
 .canva-photo-fill summary{cursor:pointer}
 .canva-photo-fill .global-image-fill{position:absolute;top:calc(100% + 8px);right:0;z-index:30;width:min(360px,85vw);margin:0;box-shadow:0 8px 24px #0002}
+.canva-photo-fill .global-image-fill-head{flex-wrap:nowrap}
+.canva-photo-fill-close{flex:none;align-self:flex-start}
 .main:has(.trip-editor-workspace.editor-hidden) > .content{padding:0;overflow:hidden}
 .trip-editor-workspace.editor-hidden .trip-preview-panel{height:100dvh;border-radius:0}
 .trip-preview-panel{position:sticky;top:0;height:calc(100vh - 126px);min-height:600px;background:#e9efed;border:1px solid var(--border2);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column}
@@ -1154,7 +1156,19 @@ function mountTripEditorPreview(kind, tripId) {
   workspace.appendChild(panel);
   var imageFill=form.querySelector('.global-image-fill');
   var photoMenu=panel.querySelector('#canvaPhotoFill');
-  if(imageFill)photoMenu.appendChild(imageFill);
+  if(imageFill){
+    var closePhotos=document.createElement('button');
+    closePhotos.type='button';
+    closePhotos.className='image-source-btn canva-photo-fill-close';
+    closePhotos.textContent='Close';
+    closePhotos.setAttribute('aria-label','Close Auto-fill photos');
+    closePhotos.addEventListener('click',function(){
+      photoMenu.open=false;
+      photoMenu.querySelector('summary').focus();
+    });
+    imageFill.querySelector('.global-image-fill-head').appendChild(closePhotos);
+    photoMenu.appendChild(imageFill);
+  }
   else photoMenu.remove();
   root.appendChild(workspace);
   var phaseNote = document.createElement('div');
