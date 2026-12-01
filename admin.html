@@ -645,8 +645,17 @@ function globalImageNote(message, error) {
   var box=document.getElementById('globalImageProgress'); if (!box) return;
   box.textContent=message; box.classList.add('show'); box.style.color=error?'#a13c24':'var(--teal-d)';
 }
-function imageNaturalRatio(url) {
-  return new Promise(function(resolve){ var im=new Image(), done=false; function finish(v){if(done)return;done=true;resolve(v);} im.onload=function(){finish(im.naturalWidth/Math.max(1,im.naturalHeight));}; im.onerror=function(){finish(0);}; setTimeout(function(){finish(0);},5000); im.src=url; });
+function imageNaturalRatio(url, doc) {
+  if(!url)return Promise.resolve(0);
+  return new Promise(function(resolve){
+    var image=doc?doc.createElement('img'):new Image();
+    var timer=setTimeout(function(){finish(0);},5000);
+    function finish(ratio){clearTimeout(timer);image.onload=image.onerror=null;resolve(ratio);}
+    image.referrerPolicy='no-referrer';
+    image.onload=function(){finish(image.naturalHeight?image.naturalWidth/image.naturalHeight:0);};
+    image.onerror=function(){finish(0);};
+    image.src=url;
+  });
 }
 function fieldTargetRatio(field) {
   var h=(field.dataset.imageHint||'').toLowerCase(), l=(field.dataset.imageLabel||'').toLowerCase();
@@ -674,6 +683,8 @@ async function runGlobalImageFill() {
   if(!fields.length){globalImageNote('All image fields already have saved photos. Choose “Regenerate all images” to preview a fresh set.');return;}
   if(mode==='all'&&!confirm('Replace every image currently entered on this trip? The changes will stay unsaved until you use each section’s Save button.'))return;
   var button=document.getElementById('globalImageRun'), used={}, completed=0, gallery=null, driveItems=null;
+  var frame=document.getElementById('tripPreviewFrame'), previewDoc=frame&&frame.contentDocument;
+  var heroFailed=false;
   button.disabled=true; globalImageNote('Preparing '+fields.length+' image slots…');
   try {
     if(source==='gallery') gallery=await websiteGalleryItems();
@@ -691,24 +702,49 @@ async function runGlobalImageFill() {
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
         if(items.length&&!items.some(function(x){return x.relevance>0;}))items=[];
-        await Promise.all(items.slice(0,12).map(async function(x){x.ratio=await imageNaturalRatio(x.thumb||x.url);}));
       } else if(source==='drive') {
         var tokens=intent.toLowerCase().split(/\s+/).filter(function(w){return w.length>3;});
         items=(driveItems||[]).map(function(x){var name=String(x.name||'').toLowerCase(), relevance=tokens.reduce(function(n,w){return n+(name.indexOf(w)>=0?1:0);},0);return Object.assign({},x,{relevance:relevance});}).sort(function(a,b){return b.relevance-a.relevance;});
       } else items=gallery||[];
       var previousKey=LAST_DRAFT_IMAGE_BY_INPUT[field.dataset.imageInput];
       if(previousKey&&items.length>1){var freshItems=items.filter(function(x){return String(x.id||x.url||'')!==previousKey;});if(freshItems.length)items=freshItems;}
-      item=pickBestImage(items,field,used); if(!item)continue;
+      var previewUrl='';
+      for(var attempt=0;attempt<4&&items.length;attempt++){
+        item=pickBestImage(items,field,used);
+        var candidate=source==='gallery'?item.url:item.thumb||item.url;
+        if(await imageNaturalRatio(candidate,previewDoc)){previewUrl=candidate;break;}
+        items=items.filter(function(photo){return photo!==item;});
+      }
+      if(!previewUrl){
+        if(field.dataset.imageInput==='tp_img')heroFailed=true;
+        continue;
+      }
       var itemKey=String(item.id||item.url); used[itemKey]=1; LAST_DRAFT_IMAGE_BY_INPUT[field.dataset.imageInput]=itemKey;
       var input=document.getElementById(field.dataset.imageInput);
       if(input){
+        var previousValue=input.value,previousDraft=input.dataset.draftImageUrl;
         if(source==='gallery'){input.value=item.url;delete input.dataset.draftImageUrl;input.dispatchEvent(new Event('input',{bubbles:true}));}
-        else registerDraftImage(input,source,item.id,item.thumb||item.url,item.url||'');
+        else registerDraftImage(input,source,item.id,previewUrl,item.url||'');
+        var hero=input.id==='tp_img'&&previewDoc&&previewDoc.getElementById('heroImgEl');
+        if(hero){
+          var visible=await hero.decode().then(function(){return hero.naturalWidth>0&&hero.getAttribute('src')===previewUrl;},function(){return false;});
+          if(!visible){
+            input.value=previousValue;
+            if(previousDraft)input.dataset.draftImageUrl=previousDraft;
+            else delete input.dataset.draftImageUrl;
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+            heroFailed=true;
+            continue;
+          }
+        }
         previewImg(input,field.dataset.imagePreview);completed++;
       }
     }
-    globalImageNote('✓ '+completed+' of '+fields.length+' draft images ready. Regenerate again or save only the sections you want to keep.');
-    toast(completed+' draft images ready — nothing stored yet','success',true);
+    var message=completed+' of '+fields.length+' draft images loaded.';
+    if(heroFailed)message+=' No hero photo loaded. The previous hero was kept.';
+    else if(completed<fields.length)message+=' Some slots had no loadable photo.';
+    globalImageNote(message,completed<fields.length);
+    toast(message,completed===fields.length?'success':'error',true);
   } catch(e){globalImageNote('Could not finish: '+e.message,true);toast('Image auto-fill stopped: '+e.message,'error');}
   finally{button.disabled=false;}
 }
@@ -1416,7 +1452,7 @@ function previewSetHtml(doc, id, value) { var el=doc.getElementById(id); if(el&&
 function previewSetImage(doc, id, value) {
   var el=doc.getElementById(id);
   if(!el)return;
-  if(value){el.src=value;el.style.display='';}
+  if(value){el.referrerPolicy='no-referrer';if(el.getAttribute('src')!==value)el.src=value;el.style.display='';}
   else el.removeAttribute('src');
 }
 function syncPrivatePreviewList(doc,listId,value,isExclusion){
