@@ -209,7 +209,10 @@ tr:hover td{background:var(--cream)}
 .main:has(.trip-editor-workspace.editor-hidden) .topbar,
 .app:has(.trip-editor-workspace.editor-hidden) > .sidebar,
 .app:has(.trip-editor-workspace.editor-hidden) > .sidebar-toggle-rail,
-body:has(.trip-editor-workspace.editor-hidden) #tsPreviewToggle{display:none}
+body:has(.trip-editor-workspace) #tsPreviewToggle{display:none!important}
+.canva-photo-fill{position:relative}
+.canva-photo-fill summary{cursor:pointer}
+.canva-photo-fill .global-image-fill{position:absolute;top:calc(100% + 8px);right:0;z-index:30;width:min(360px,85vw);margin:0;box-shadow:0 8px 24px #0002}
 .main:has(.trip-editor-workspace.editor-hidden) > .content{padding:0;overflow:hidden}
 .trip-editor-workspace.editor-hidden .trip-preview-panel{height:100dvh;border-radius:0}
 .trip-preview-panel{position:sticky;top:0;height:calc(100vh - 126px);min-height:600px;background:#e9efed;border:1px solid var(--border2);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column}
@@ -470,7 +473,6 @@ function previewImg(input, previewId) {
 var IMAGE_LIBRARY_TARGET = null;
 var IMAGE_LIBRARY_ENDPOINT = '/api/admin-image-library';
 var DRAFT_IMAGE_IMPORTS = {};
-var IMAGE_REGENERATION_COUNTER = 0;
 var LAST_DRAFT_IMAGE_BY_INPUT = {};
 
 function registerDraftImage(input, source, id, previewUrl, sourceUrl) {
@@ -543,7 +545,7 @@ function renderImageLibraryItems(items, source) {
       ? "setImageLibraryTarget(" + JSON.stringify(String(item.url||'')) + ")"
       : "selectDraftImageLibraryItem("+JSON.stringify(source)+","+JSON.stringify(String(item.id||''))+","+JSON.stringify(String(item.thumb||item.url||''))+","+JSON.stringify(String(item.url||''))+")";
     var credit = item.credit ? '<span class="image-library-credit">'+esc(item.credit)+'</span>' : '';
-    return '<button type="button" class="image-library-item" onclick="'+action+'"><img loading="lazy" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span>'+credit+'</button>';
+    return '<button type="button" class="image-library-item" onclick="'+esc(action)+'"><img loading="lazy" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span>'+credit+'</button>';
   }).join('') + '</div>';
 }
 function imageLibrarySuggestedQuery(inputId) {
@@ -672,7 +674,6 @@ async function runGlobalImageFill() {
   if(!fields.length){globalImageNote('All image fields already have saved photos. Choose “Regenerate all images” to preview a fresh set.');return;}
   if(mode==='all'&&!confirm('Replace every image currently entered on this trip? The changes will stay unsaved until you use each section’s Save button.'))return;
   var button=document.getElementById('globalImageRun'), used={}, completed=0, gallery=null, driveItems=null;
-  IMAGE_REGENERATION_COUNTER++;
   button.disabled=true; globalImageNote('Preparing '+fields.length+' image slots…');
   try {
     if(source==='gallery') gallery=await websiteGalleryItems();
@@ -685,8 +686,7 @@ async function runGlobalImageFill() {
       globalImageNote('Finding '+(i+1)+' of '+fields.length+': '+intent+'…');
       if(source==='stock'){
         var queryWords=imageSearchWords(intent,7), conciseQuery=queryWords.join(' ');
-        var resultPage=1+((IMAGE_REGENERATION_COUNTER+i)%10);
-        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:fieldTargetRatio(field)<.9?'vertical':'horizontal',page:resultPage}); items=sr.items||[];
+        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:fieldTargetRatio(field)<.9?'vertical':'horizontal',page:1}); items=sr.items||[];
         var relevanceWords=queryWords.filter(function(w){return !/^(travel|scenic|iconic|landscape|destination|view|friends|candid|local)$/i.test(w);});
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
@@ -732,7 +732,7 @@ async function searchImageLibrary(source) {
   if (!q) { toast('Enter a search term', 'error'); return; }
   var box = document.getElementById('imageLibraryResults');
   box.innerHTML = '<div class="loading"><div class="spinner"></div> Searching...</div>';
-  try { IMAGE_REGENERATION_COUNTER++; var data = await imageLibraryRequest({mode:source+'_search',query:q,page:source==='stock'?1+(IMAGE_REGENERATION_COUNTER%10):undefined}); box.innerHTML = renderImageLibraryItems(data.items||[],source); }
+  try { var data = await imageLibraryRequest({mode:source+'_search',query:q,page:1}); box.innerHTML = renderImageLibraryItems(data.items||[],source); }
   catch(e) { box.innerHTML = '<div class="page-hint" style="background:#fff3e8;border-color:#f4c79c;color:#8a4b10">'+esc(e.message)+'</div>'; }
 }
 function selectDraftImageLibraryItem(source, id, previewUrl, sourceUrl) {
@@ -1075,6 +1075,7 @@ function mountTripEditorPreview(kind, tripId) {
     '<button type="button" class="canva-toolbar-btn" onclick="saveCanvaVersion()" title="Save draft version">💾</button>' +
     '<button type="button" class="canva-toolbar-btn" onclick="toggleCanvaHistory()" title="Version history">◴</button>' +
     '<button type="button" class="canva-toolbar-btn" onclick="discardCanvaDraft()" title="Discard local changes">×</button>' +
+    '<details class="canva-photo-fill" id="canvaPhotoFill"><summary class="image-source-btn">Auto-fill photos</summary></details>' +
     '<button type="button" class="image-source-btn" id="canvaPanelToggle" aria-expanded="false" onclick="toggleCanvaEditorPanel()">☰ Show editor</button>' +
     '<button type="button" class="image-source-btn" onclick="setTripPreviewMode(\'desktop\')">🖥 Desktop</button>' +
     '<button type="button" class="image-source-btn" onclick="setTripPreviewMode(\'mobile\')">📱 Mobile</button>' +
@@ -1083,6 +1084,10 @@ function mountTripEditorPreview(kind, tripId) {
     '<div class="canva-history-pop" id="canvaHistoryPop"></div><div class="canva-validation" id="canvaValidation"></div>' +
     '<div class="trip-preview-stage"><iframe id="tripPreviewFrame" class="trip-preview-frame" title="Trip page preview" src="'+esc(src)+'"></iframe></div>';
   workspace.appendChild(panel);
+  var imageFill=form.querySelector('.global-image-fill');
+  var photoMenu=panel.querySelector('#canvaPhotoFill');
+  if(imageFill)photoMenu.appendChild(imageFill);
+  else photoMenu.remove();
   root.appendChild(workspace);
   var phaseNote = document.createElement('div');
   phaseNote.className = 'canva-phase1-note';
