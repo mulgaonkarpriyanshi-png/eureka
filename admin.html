@@ -1361,7 +1361,14 @@ async function dropCanvaPreviewImage(event, node) {
     selectCanvaImage({node:node,inputId:input.id,key:node.dataset.canvaKey});
   } catch(error) {toast(error.message,'error');}
 }
-function bindCanvaImageSurface(node, surface) {
+function bindCanvaImageSurface(node, surface, kind) {
+  function refreshTarget(){
+    var key=node.dataset.canvaKey;
+    if(key.indexOf('__day')===0){
+      node.dataset.canvaInputId=canvaPreviewImageMap(kind,node.ownerDocument)[key]||'';
+    }
+    return !!node.dataset.canvaInputId;
+  }
   var select = function() {
     selectCanvaImage({node:node,surface:surface,inputId:node.dataset.canvaInputId,key:node.dataset.canvaKey});
   };
@@ -1369,7 +1376,7 @@ function bindCanvaImageSurface(node, surface) {
     if (surface.id==='tripHero' && event.target.closest('a,button,input,[contenteditable="true"],[data-canva-inline-bound]')) return;
     event.preventDefault();
     event.stopPropagation();
-    select();
+    if(refreshTarget())select();
   },true);
   surface.addEventListener('dragover',function(event){
     if (!Array.from(event.dataTransfer.types).some(function(type){return ['Files','text/uri-list','text/plain'].includes(type);})) return;
@@ -1381,7 +1388,7 @@ function bindCanvaImageSurface(node, surface) {
   });
   surface.addEventListener('drop',function(event){
     surface.classList.remove('canva-drop-target');
-    dropCanvaPreviewImage(event,node);
+    if(refreshTarget())dropCanvaPreviewImage(event,node);
   });
 }
 function enableCanvaPreviewImages(kind){
@@ -1395,7 +1402,7 @@ function enableCanvaPreviewImages(kind){
   }
   nodes.forEach(function(item){var node=item.node;node.dataset.canvaKey=item.key;node.dataset.canvaInputId=item.inputId;if(node.dataset.canvaImageBound)return;node.dataset.canvaImageBound='1';
     var surface=item.key==='heroImgEl'?doc.getElementById('tripHero'):node.closest('.gt-photo,.gt-day-img');
-    bindCanvaImageSurface(node,surface||node);
+    bindCanvaImageSurface(node,surface||node,kind);
     var start=null;node.addEventListener('pointerdown',function(e){if(!node.classList.contains('canva-image-selected'))return;start={x:e.clientX,y:e.clientY,base:getCanvaImageStyle(node.dataset.canvaKey)};node.setPointerCapture(e.pointerId);});node.addEventListener('pointermove',function(e){if(!start)return;var s=getCanvaImageStyle(node.dataset.canvaKey);s.x=Math.max(0,Math.min(100,start.base.x+(e.clientX-start.x)/2));s.y=Math.max(0,Math.min(100,start.base.y+(e.clientY-start.y)/2));applyCanvaImageStyle(node,s);});node.addEventListener('pointerup',function(){if(start){start=null;scheduleCanvaDraftSave();}});
   });
 }
