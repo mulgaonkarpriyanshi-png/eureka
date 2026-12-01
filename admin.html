@@ -473,7 +473,6 @@ function previewImg(input, previewId) {
 var IMAGE_LIBRARY_TARGET = null;
 var IMAGE_LIBRARY_ENDPOINT = '/api/admin-image-library';
 var DRAFT_IMAGE_IMPORTS = {};
-var LAST_DRAFT_IMAGE_BY_INPUT = {};
 
 function registerDraftImage(input, source, id, previewUrl, sourceUrl) {
   if (!input || !previewUrl) return;
@@ -677,6 +676,27 @@ function pickBestImage(items, field, used) {
   if (!best) { Object.keys(used).forEach(function(k){delete used[k];}); return pickBestImage(items,field,used); }
   return best;
 }
+function imageFillUrlKey(value) {
+  if(!value)return '';
+  try {
+    var url=new URL(value,location.href);
+    if(url.hostname==='cdn.pixabay.com'||url.hostname==='pixabay.com'){
+      var photoId=url.pathname.match(/-(\d+)(?:_\d+)?\.[a-z]+$/i);
+      if(photoId)return 'pixabay:'+photoId[1];
+    }
+    var importedId=url.pathname.match(/\/\d+-pixabay-(\d+)\.[a-z]+$/i);
+    if(importedId)return 'pixabay:'+importedId[1];
+    return url.origin+url.pathname;
+  } catch(error){return value;}
+}
+function isCurrentFillPhoto(item, input, source) {
+  var current=input.value.trim();
+  if(!current)return false;
+  var draft=DRAFT_IMAGE_IMPORTS[current];
+  if(draft&&draft.source===source&&draft.id&&String(draft.id)===String(item.id))return true;
+  var key=imageFillUrlKey(current);
+  return [item.thumb,item.url].some(function(url){return url&&imageFillUrlKey(url)===key;});
+}
 async function websiteGalleryItems() {
   var data=await imageLibraryRequest({mode:'gallery_search'}), items=data.items||[];
   await Promise.all(items.slice(0,100).map(async function(x){x.ratio=await imageNaturalRatio(x.thumb);})); return items;
@@ -698,7 +718,8 @@ async function runGlobalImageFill() {
       await Promise.all(driveItems.slice(0,100).map(async function(x){x.ratio=await imageNaturalRatio(x.thumb);}));
     }
     for(var i=0;i<fields.length;i++){
-      var field=fields[i], intent=imageIntentForField(field,i), item=null, items=[];
+      var field=fields[i], input=document.getElementById(field.dataset.imageInput), intent=imageIntentForField(field,i), item=null, items=[];
+      if(!input)continue;
       globalImageNote('Finding '+(i+1)+' of '+fields.length+': '+intent+'…');
       if(source==='stock'){
         var isHero=field.dataset.imageInput==='tp_img';
@@ -719,8 +740,7 @@ async function runGlobalImageFill() {
         var tokens=intent.toLowerCase().split(/\s+/).filter(function(w){return w.length>3;});
         items=(driveItems||[]).map(function(x){var name=String(x.name||'').toLowerCase(), relevance=tokens.reduce(function(n,w){return n+(name.indexOf(w)>=0?1:0);},0);return Object.assign({},x,{relevance:relevance});}).sort(function(a,b){return b.relevance-a.relevance;});
       } else items=gallery||[];
-      var previousKey=LAST_DRAFT_IMAGE_BY_INPUT[field.dataset.imageInput];
-      if(previousKey&&items.length>1){var freshItems=items.filter(function(x){return String(x.id||x.url||'')!==previousKey;});if(freshItems.length)items=freshItems;}
+      items=items.filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       var previewUrl='';
       for(var attempt=0;attempt<4&&items.length;attempt++){
         item=pickBestImage(items,field,used);
@@ -732,8 +752,7 @@ async function runGlobalImageFill() {
         if(field.dataset.imageInput==='tp_img')heroFailed=true;
         continue;
       }
-      var itemKey=String(item.id||item.url); used[itemKey]=1; LAST_DRAFT_IMAGE_BY_INPUT[field.dataset.imageInput]=itemKey;
-      var input=document.getElementById(field.dataset.imageInput);
+      var itemKey=String(item.id||item.url); used[itemKey]=1;
       if(input){
         var previousValue=input.value,previousDraft=input.dataset.draftImageUrl;
         if(source==='gallery'){input.value=item.url;delete input.dataset.draftImageUrl;input.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -753,9 +772,9 @@ async function runGlobalImageFill() {
         previewImg(input,field.dataset.imagePreview);completed++;
       }
     }
-    var message=completed+' of '+fields.length+' draft images loaded.';
-    if(heroFailed)message+=' No hero photo loaded. The previous hero was kept.';
-    else if(completed<fields.length)message+=' Some slots had no loadable photo.';
+    var message=completed+' of '+fields.length+' slots received a new draft photo.';
+    if(heroFailed)message+=' No different hero photo loaded. The previous hero was kept.';
+    else if(completed<fields.length)message+=' Slots without a different loadable photo were kept.';
     globalImageNote(message,completed<fields.length);
     toast(message,completed===fields.length?'success':'error',true);
   } catch(e){globalImageNote('Could not finish: '+e.message,true);toast('Image auto-fill stopped: '+e.message,'error');}
