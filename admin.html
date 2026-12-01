@@ -557,8 +557,12 @@ function imageLibrarySuggestedQuery(inputId) {
   var sectionTitle = section && section.querySelector('.trip-editor-section-title') ? section.querySelector('.trip-editor-section-title').textContent : '';
   var localTitle = '';
   if (row) {
-    var titleField = row.querySelector('input[id*="title"], input[id*="eyebrow"], textarea[id*="title"]');
-    localTitle = titleField ? titleField.value : '';
+    var titleField = row.querySelector('input[id*="title"], textarea[id*="title"]');
+    localTitle = titleField ? titleField.value.trim() : '';
+    if (localTitle && row.id.startsWith('itinrow_')) {
+      var context = imageIntentContext();
+      return imageSearchWords(localTitle.split(/\s+&\s+|,/)[0]+' '+context.country,7).join(' ');
+    }
   }
   function firstValue(ids) {
     for (var i=0;i<ids.length;i++) {
@@ -1513,9 +1517,21 @@ function syncTripPreviewInput(input, kind) {
         if(/^itintitle_/.test(id))day.title=value;
         else if(/^itineyebrow_/.test(id))day.eyebrow=value;
         else if(/^itinparas_/.test(id))day.paras=String(value).split(/\n+/).filter(Boolean);
-        else if(/^itinphoto([123])_/.test(id)){var slot=Number(id.match(/^itinphoto([123])_/)[1])-1;day.photos=day.photos||[];day.photos[slot]=value;var shown=doc.querySelectorAll('#dayPhotos img');if(shown[slot]&&value)shown[slot].src=value;}
         var tabs=doc.querySelectorAll('.day-tab'), active=[].slice.call(tabs).findIndex(function(t){return t.classList.contains('active');});
-        if(active===dayIndex&&typeof win.selectDay==='function'&&!/^itinphoto[123]_/.test(id))win.selectDay(dayIndex);
+        var photo=id.match(/^itinphoto([123])_/);
+        if(photo){
+          var slot=Number(photo[1])-1;
+          day.photos=day.photos||[];
+          day.photos[slot]=value;
+          if(active===dayIndex){
+            var shown=doc.querySelectorAll('#dayPhotos img')[slot];
+            if(shown){
+              shown.referrerPolicy='no-referrer';
+              if(value)shown.src=value;
+              else shown.removeAttribute('src');
+            }
+          }
+        }else if(active===dayIndex&&typeof win.selectDay==='function')win.selectDay(dayIndex);
       }
     }
   } else {
