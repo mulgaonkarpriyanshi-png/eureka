@@ -1314,13 +1314,13 @@ function enableCanvaImageSources(form){form.querySelectorAll('[data-image-field=
 function canvaPreviewImageMap(kind,doc){
   var out={};if(kind==='private'){
     out.heroImgEl='tp_img';out.fctaImgEl='tp_fcta_img';var first=document.querySelector('[id^="tp_ap_"]');if(first)out.accomImg=first.id;
-    var active=doc.querySelector('.day-tab.active'),idx=[].slice.call(doc.querySelectorAll('.day-tab')).indexOf(active),rows=document.querySelectorAll('.trip-editor-form [id^="itinrow_"]');[].slice.call(doc.querySelectorAll('#dayPhotos img')).forEach(function(_,i){if(rows[idx]){var inp=rows[idx].querySelector('[id^="itinphoto'+(i+1)+'_"]');if(inp)out['__day'+i]=inp.id;}});
+    var active=doc.querySelector('.day-tab.active'),idx=[].slice.call(doc.querySelectorAll('.day-tab')).indexOf(active),rows=document.querySelectorAll('.trip-editor-form [id^="itinrow_"]');[].slice.call(doc.querySelectorAll('#dayPhotos img')).forEach(function(_,i){if(rows[idx]){var inp=rows[idx].querySelector('input[type="text"][id^="itinphoto'+(i+1)+'_"]');if(inp)out['__day'+i]=inp.id;}});
     ['row1','row2'].forEach(function(row){doc.querySelectorAll('#sgTrack'+(row==='row1'?'1':'2')+' img').forEach(function(_,i){var input=document.getElementById('tp_reel_'+row+'_'+i);if(input)out['__reel_'+row+'_'+i]=input.id;});});
   }else{
     out={gtPhoto1:'gt_galphoto1',gtPhoto2:'gt_galphoto2',gtPhoto3:'gt_galphoto3',gtPhoto4:'gt_galphoto4',gtPhoto5:'gt_galphoto5',gtSocP1:'gt_soc_p1',gtSocP2:'gt_soc_p2',gtSocP3:'gt_soc_p3',gtSocP4:'gt_soc_p4',gtSocP5:'gt_soc_p5',gtSocWaterfall:'gt_soc_wf',gtSocBeach:'gt_soc_beach'};
     doc.querySelectorAll('#gtSliderTrack img').forEach(function(_,i){if(document.getElementById('gt_hl_'+i))out['__highlight_'+i]='gt_hl_'+i;});
     doc.querySelectorAll('#gtAccomGalleryEl img').forEach(function(_,i){var id=i===0?'gt_accomimg':'gt_accom_extra_'+(i-1);if(document.getElementById(id))out['__accom_'+i]=id;});
-    var gtRows=document.querySelectorAll('.trip-editor-form [id^="gtitinrow_"]');doc.querySelectorAll('#gtDaysContainer .gt-day').forEach(function(day,i){var input=gtRows[i]&&gtRows[i].querySelector('[id^="gtitinimg_"]');if(input&&day.querySelector('.gt-day-img img'))out['__gtday_'+i]=input.id;});
+    var gtRows=document.querySelectorAll('.trip-editor-form [id^="gtitinrow_"]');doc.querySelectorAll('#gtDaysContainer .gt-day').forEach(function(day,i){var input=gtRows[i]&&gtRows[i].querySelector('input[type="text"][id^="gtitinimg_"]');if(input&&day.querySelector('.gt-day-img img'))out['__gtday_'+i]=input.id;});
   }return out;
 }
 async function dropCanvaPreviewImage(event, node) {
