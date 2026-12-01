@@ -1401,7 +1401,7 @@ function enableCanvaPreviewImages(kind){
     doc.head.appendChild(style);
   }
   nodes.forEach(function(item){var node=item.node;node.dataset.canvaKey=item.key;node.dataset.canvaInputId=item.inputId;if(node.dataset.canvaImageBound)return;node.dataset.canvaImageBound='1';
-    var surface=item.key==='heroImgEl'?doc.getElementById('tripHero'):node.closest('.gt-photo,.gt-day-img');
+    var surface=item.key==='heroImgEl'?doc.getElementById('tripHero'):node.closest('.gt-photo,.gt-day-img,.final-cta-img');
     bindCanvaImageSurface(node,surface||node,kind);
     var start=null;node.addEventListener('pointerdown',function(e){if(!node.classList.contains('canva-image-selected'))return;start={x:e.clientX,y:e.clientY,base:getCanvaImageStyle(node.dataset.canvaKey)};node.setPointerCapture(e.pointerId);});node.addEventListener('pointermove',function(e){if(!start)return;var s=getCanvaImageStyle(node.dataset.canvaKey);s.x=Math.max(0,Math.min(100,start.base.x+(e.clientX-start.x)/2));s.y=Math.max(0,Math.min(100,start.base.y+(e.clientY-start.y)/2));applyCanvaImageStyle(node,s);});node.addEventListener('pointerup',function(){if(start){start=null;scheduleCanvaDraftSave();}});
   });
@@ -1413,7 +1413,7 @@ function selectCanvaImage(item){
   if(previous)previous.remove();
   CANVA_SELECTED_IMAGE=item;
   item.node.classList.add('canva-image-selected');
-  var surface=item.surface||(item.key==='heroImgEl'?doc.getElementById('tripHero'):item.node.closest('.gt-photo,.gt-day-img'))||item.node;
+  var surface=item.surface||(item.key==='heroImgEl'?doc.getElementById('tripHero'):item.node.closest('.gt-photo,.gt-day-img,.final-cta-img'))||item.node;
   surface.classList.add('canva-image-selected');
   var menu=doc.createElement('details');
   menu.className='canva-change-image';
@@ -1472,6 +1472,7 @@ function previewSetHtml(doc, id, value) { var el=doc.getElementById(id); if(el&&
 function previewSetImage(doc, id, value) {
   var el=doc.getElementById(id);
   if(!el)return;
+  value=value||el.dataset.fallbackSrc;
   if(value){el.referrerPolicy='no-referrer';if(el.getAttribute('src')!==value)el.src=value;el.style.display='';}
   else el.removeAttribute('src');
 }

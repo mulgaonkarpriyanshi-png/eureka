@@ -252,8 +252,7 @@ img{display:block;max-width:100%}
 .accom-gallery{position:relative;border-radius:12px;overflow:hidden;box-shadow:var(--sh2);cursor:pointer}
 .accom-gallery img{width:100%;height:280px;object-fit:cover;display:block;transition:transform .4s ease}
 .accom-gallery:hover img{transform:scale(1.04)}
-.accom-gallery:has(img:not([src])),.final-cta-img:has(img:not([src])){display:none}
-.final-cta-grid:has(.final-cta-img img:not([src])){grid-template-columns:minmax(0,1fr)}
+.accom-gallery:has(img:not([src])){display:none}
 .gal-arrow{
   position:absolute;top:50%;transform:translateY(-50%);
   width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.9);
@@ -716,7 +715,7 @@ img{display:block;max-width:100%}
   color:#3A3B3B;text-align:center;margin-bottom:2.5rem;line-height:1.15;
 }
 .final-cta-grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,4vw,4rem);align-items:center}
-.final-cta-img{border-radius:20px;overflow:hidden;box-shadow:var(--sh3)}
+.final-cta-img{border-radius:20px;overflow:hidden;box-shadow:var(--sh3);background:var(--off2)}
 .final-cta-img img{width:100%;height:420px;object-fit:cover;display:block}
 
 .final-cta-lead{font-family:'Poppins',sans-serif;font-weight:700;font-size:16px;color:var(--dark);line-height:1.6;margin-bottom:1.5rem}
@@ -1265,7 +1264,7 @@ img{display:block;max-width:100%}
     <h2 class="final-cta-h2" id="fctaHeadingEl" data-ts="tp_fcta_heading"></h2>
     <div class="final-cta-grid">
       <div class="final-cta-img">
-        <img id="fctaImgEl" alt="" loading="lazy" decoding="async" onerror="this.removeAttribute('src')">
+        <img id="fctaImgEl" src="assets/images/about-wild/wild-10-overlook.jpg" data-fallback-src="assets/images/about-wild/wild-10-overlook.jpg" alt="" loading="lazy" decoding="async" onerror="if(this.getAttribute('src')!==this.dataset.fallbackSrc)this.src=this.dataset.fallbackSrc;else this.removeAttribute('src')">
       </div>
       <div class="final-cta-form">
         <p class="final-cta-lead" id="fctaLeadEl" data-ts="tp_fcta_lead"></p>
