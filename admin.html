@@ -552,7 +552,7 @@ function renderImageLibraryItems(items, source) {
       ? "setImageLibraryTarget(" + JSON.stringify(String(item.url||'')) + ")"
       : "selectDraftImageLibraryItem("+JSON.stringify(source)+","+JSON.stringify(String(item.id||''))+","+JSON.stringify(String(item.thumb||item.url||''))+","+JSON.stringify(String(item.url||''))+")";
     var credit = item.credit ? '<span class="image-library-credit">'+esc(item.credit)+'</span>' : '';
-    return '<button type="button" class="image-library-item" onclick="'+esc(action)+'"><img loading="lazy" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span>'+credit+'</button>';
+    return '<button type="button" class="image-library-item" onclick="'+esc(action)+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span>'+credit+'</button>';
   }).join('') + '</div>';
 }
 function imageLibrarySuggestedQuery(inputId) {
@@ -873,21 +873,27 @@ async function searchCanvaStockPanel(panel) {
     items.forEach(function(item){
       var tile=document.createElement('div');
       tile.className='image-library-item';
-      tile.draggable=true;
       var image=document.createElement('img');
-      image.src=item.thumb||item.url;
       image.alt=item.name||'Stock photo';
       image.draggable=false;
       image.loading='lazy';
+      image.referrerPolicy='no-referrer';
       var credit=document.createElement('span');
       credit.textContent=item.credit||'Stock photo';
       tile.append(image,credit);
+      image.addEventListener('load',function(){tile.draggable=true;});
+      image.addEventListener('error',function(){
+        if(item.url&&image.getAttribute('src')!==item.url){image.src=item.url;return;}
+        tile.remove();
+        if(request===panel.stockRequest&&!grid.childElementCount)results.textContent='Search returned photos, but none could load. Try another search.';
+      });
       tile.addEventListener('dragstart',function(event){
         event.dataTransfer.effectAllowed='copy';
-        event.dataTransfer.setData('application/x-eureka-stock-photo',JSON.stringify({id:item.id,thumb:item.thumb||item.url,url:item.url||''}));
-        event.dataTransfer.setData('text/uri-list',item.thumb||item.url);
+        event.dataTransfer.setData('application/x-eureka-stock-photo',JSON.stringify({id:item.id,thumb:image.src,url:item.url||image.src}));
+        event.dataTransfer.setData('text/uri-list',image.src);
       });
       grid.appendChild(tile);
+      image.src=item.thumb||item.url;
     });
   }catch(error){if(request===panel.stockRequest)results.textContent=error.message;}
 }
