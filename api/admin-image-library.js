@@ -226,7 +226,11 @@ export default async function handler(req, res) {
       if (process.env.PEXELS_API_KEY) providers.unshift(searchPexels);
       if (process.env.UNSPLASH_ACCESS_KEY) providers.unshift(searchUnsplash);
       const responses = await Promise.allSettled(providers.map(search => cachedSearch(search,query,page,orientation)));
-      const lists = responses.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      const unsplashIndex = providers.indexOf(searchUnsplash);
+      const preferred = unsplashIndex >= 0 && responses[unsplashIndex].status === 'fulfilled' ? responses[unsplashIndex].value : [];
+      const lists = body.prefer === 'unsplash' && preferred.length
+        ? [preferred]
+        : responses.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
       if (!lists.length) throw new Error('Stock photo providers are temporarily unavailable');
       const items = [];
       for (let i=0;i<Math.max(...lists.map(list=>list.length));i++) {
