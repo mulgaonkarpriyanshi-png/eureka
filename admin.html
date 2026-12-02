@@ -744,9 +744,14 @@ async function runGlobalImageFill() {
       } else items=gallery||[];
       items=items.filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       var previewUrl='';
-      var fallbackQueries=source==='stock'&&field.dataset.imageInput==='tp_img'
-        ? [context.destination+' skyline',context.country].filter(function(query){return query&&query!==conciseQuery;})
-        : [];
+      var fallbackQueries=[];
+      if(source==='stock'&&field.dataset.imageInput==='tp_img'){
+        var stops=context.route.split(/[|•,–—]/).slice(1,5).map(function(stop){return stop.trim();}).filter(Boolean);
+        fallbackQueries=Array.from(new Set([context.destination+' skyline'].concat(stops,[context.country])))
+          .filter(function(query){return query&&query.toLowerCase()!==conciseQuery.toLowerCase();})
+          .map(function(query){return {query:query,page:1};});
+        fallbackQueries.unshift({query:conciseQuery,page:2});
+      }
       while(true){
         for(var attempt=0;attempt<4&&items.length;attempt++){
           item=pickBestImage(items,field,used);
@@ -756,7 +761,8 @@ async function runGlobalImageFill() {
           items=items.filter(function(photo){return photo!==item;});
         }
         if(previewUrl||!fallbackQueries.length)break;
-        var fallback=await imageLibraryRequest({mode:'stock_search',query:fallbackQueries.shift(),orientation:orientation,page:1});
+        var search=fallbackQueries.shift();
+        var fallback=await imageLibraryRequest({mode:'stock_search',query:search.query,orientation:orientation,page:search.page});
         items=(fallback.items||[]).filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       }
       if(!previewUrl){
