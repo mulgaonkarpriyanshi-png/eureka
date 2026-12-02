@@ -878,8 +878,14 @@ async function searchCanvaStockPanel(panel) {
       image.draggable=false;
       image.loading='lazy';
       image.referrerPolicy='no-referrer';
-      var credit=document.createElement('span');
+      var credit=document.createElement(/^https:\/\//i.test(item.sourcePage||'')?'a':'span');
       credit.textContent=item.credit||'Stock photo';
+      if(credit.tagName==='A'){
+        credit.href=item.sourcePage;
+        credit.target='_blank';
+        credit.rel='noopener noreferrer';
+        credit.draggable=false;
+      }
       tile.append(image,credit);
       image.addEventListener('load',function(){tile.draggable=true;});
       image.addEventListener('error',function(){

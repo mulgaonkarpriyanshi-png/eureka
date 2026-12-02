@@ -77,6 +77,75 @@ async function driveFolderImages(token, rootFolder, nameQuery) {
   return filtered.sort((a, b) => b.relevance - a.relevance).slice(0, 200);
 }
 
+async function searchPexels(query, page, orientation) {
+  const params = new URLSearchParams({ query, page, per_page: '20', orientation: orientation === 'vertical' ? 'portrait' : 'landscape' });
+  const response = await fetch(`https://api.pexels.com/v1/search?${params}`, {
+    headers: { Authorization: process.env.PEXELS_API_KEY },
+    signal: AbortSignal.timeout(4500)
+  });
+  if (!response.ok) throw new Error('Pexels search unavailable');
+  const data = await response.json();
+  return (data.photos || []).map(photo => ({
+    id: `pexels-${photo.id}`,
+    name: photo.alt || query,
+    credit: `Pexels / ${photo.photographer}`,
+    thumb: photo.src.medium,
+    url: photo.src.large,
+    ratio: photo.width / photo.height,
+    sourcePage: photo.url
+  }));
+}
+
+async function searchCommons(query, page, orientation) {
+  const params = new URLSearchParams({
+    action: 'query', generator: 'search', gsrnamespace: '6',
+    gsrsearch: `${query} filetype:bitmap`, gsrlimit: '32',
+    gsroffset: String((Number(page) - 1) * 32),
+    prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata',
+    iiextmetadatafilter: 'License|LicenseShortName', iiurlwidth: '640',
+    format: 'json', formatversion: '2'
+  });
+  const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
+    headers: { 'User-Agent': 'EurekaTripsWebsiteAdmin/1.0 (https://www.eurekatrips.com/contact-us.html)' },
+    signal: AbortSignal.timeout(4500)
+  });
+  if (!response.ok) throw new Error('Wikimedia Commons search unavailable');
+  const data = await response.json();
+  return (data.query?.pages || []).sort((a,b) => a.index - b.index).flatMap(pageInfo => {
+    const image = pageInfo.imageinfo?.[0];
+    const license = image?.extmetadata?.License?.value;
+    if (!image?.thumburl || !['cc0','pd'].includes(license) || image.mime !== 'image/jpeg') return [];
+    const ratio = image.width / image.height;
+    if (orientation && (orientation === 'vertical' ? ratio > 1 : ratio < 1)) return [];
+    return [{
+      id: `commons-${pageInfo.pageid}`,
+      name: pageInfo.title.replace(/^File:|\.[^.]+$/g,'').replaceAll('_',' '),
+      credit: `Wikimedia Commons / ${image.extmetadata.LicenseShortName?.value || license}`,
+      thumb: image.thumburl,
+      url: image.thumburl,
+      ratio,
+      sourcePage: image.descriptionurl
+    }];
+  });
+}
+
+async function searchPixabay(query, page, orientation) {
+  const params = new URLSearchParams({
+    key: process.env.PIXABAY_API_KEY, q: query, per_page: '24', page,
+    image_type: 'photo', safesearch: 'true'
+  });
+  if (orientation) params.set('orientation',orientation);
+  const response = await fetch(`https://pixabay.com/api/?${params}`, {signal:AbortSignal.timeout(4500)});
+  if (!response.ok) throw new Error('Pixabay search unavailable');
+  const data = await response.json();
+  return (data.hits || []).map(photo => ({
+    id: String(photo.id), name: photo.tags || 'Pixabay photo',
+    credit: photo.user ? `Pixabay / ${photo.user}` : 'Pixabay',
+    thumb: photo.webformatURL, url: photo.largeImageURL || photo.webformatURL,
+    ratio: photo.imageWidth / photo.imageHeight || 1.45, sourcePage: photo.pageURL
+  }));
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
   try {
@@ -124,32 +193,32 @@ export default async function handler(req, res) {
       return send(res, 200, { url: await uploadToEureka(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`, { Authorization: `Bearer ${token}` }, `drive-${id}`) });
     }
     if (mode === 'stock_search') {
-      if (!process.env.PIXABAY_API_KEY) throw new Error('Pixabay is not configured yet');
-      const params = new URLSearchParams({
-        key: process.env.PIXABAY_API_KEY,
-        q: String(body.query || 'travel'),
-        per_page: '40',
-        page: String(Math.max(1, Math.min(20, Number(body.page) || 1))),
-        image_type: 'photo',
-        orientation: ['horizontal', 'vertical'].includes(String(body.orientation || '')) ? String(body.orientation) : 'horizontal',
-        safesearch: 'true'
-      });
-      const response = await fetch(`https://pixabay.com/api/?${params}`);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Stock search failed');
-      return send(res, 200, {
-        items: (data.hits || []).map((p) => ({
-          id: String(p.id),
-          name: p.tags || 'Pixabay photo',
-          credit: p.user ? `Pixabay / ${p.user}` : 'Pixabay',
-          thumb: p.webformatURL,
-          url: p.largeImageURL || p.webformatURL,
-          ratio: p.imageWidth && p.imageHeight ? p.imageWidth / p.imageHeight : 1.45,
-          sourcePage: p.pageURL
-        }))
-      });
+      const query = String(body.query || 'travel').trim().slice(0,100);
+      const page = String(Math.max(1,Math.min(20,Math.trunc(Number(body.page)||1))));
+      const orientation = ['horizontal','vertical'].includes(body.orientation) ? body.orientation : '';
+      const providers = [searchCommons];
+      if (process.env.PIXABAY_API_KEY) providers.unshift(searchPixabay);
+      if (process.env.PEXELS_API_KEY) providers.unshift(searchPexels);
+      const responses = await Promise.allSettled(providers.map(search => search(query,page,orientation)));
+      const lists = responses.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      if (!lists.length) throw new Error('Stock photo providers are temporarily unavailable');
+      const items = [];
+      for (let i=0;i<Math.max(...lists.map(list=>list.length));i++) {
+        for (const list of lists) if (list[i]) items.push(list[i]);
+      }
+      return send(res,200,{items});
     }
-    if (mode === 'stock_import') return send(res, 200, { url: await uploadToEureka(String(body.url || ''), {}, `pixabay-${body.id || 'photo'}`) });
+    if (mode === 'stock_import') {
+      const url = new URL(String(body.url || ''));
+      const hosts = ['cdn.pixabay.com','images.pexels.com','upload.wikimedia.org'];
+      if (url.protocol !== 'https:' || url.port || url.username || url.password || !hosts.includes(url.hostname)) {
+        return send(res,400,{error:'Unsupported stock image host'});
+      }
+      const headers = url.hostname === 'upload.wikimedia.org'
+        ? { 'User-Agent': 'EurekaTripsWebsiteAdmin/1.0 (https://www.eurekatrips.com/contact-us.html)' } : {};
+      const id = String(body.id || 'photo');
+      return send(res,200,{url:await uploadToEureka(url.href,headers,/^\d+$/.test(id)?`pixabay-${id}`:id)});
+    }
     return send(res, 400, { error: 'Unsupported image-library action' });
   } catch (error) {
     return send(res, 500, { error: error instanceof Error ? error.message : 'Image-library request failed' });
