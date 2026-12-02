@@ -96,39 +96,6 @@ async function searchPexels(query, page, orientation) {
   }));
 }
 
-async function searchCommons(query, page, orientation) {
-  const params = new URLSearchParams({
-    action: 'query', generator: 'search', gsrnamespace: '6',
-    gsrsearch: `${query} filetype:bitmap`, gsrlimit: '32',
-    gsroffset: String((Number(page) - 1) * 32),
-    prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata',
-    iiextmetadatafilter: 'License|LicenseShortName', iiurlwidth: '640',
-    format: 'json', formatversion: '2'
-  });
-  const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
-    headers: { 'User-Agent': 'EurekaTripsWebsiteAdmin/1.0 (https://www.eurekatrips.com/contact-us.html)' },
-    signal: AbortSignal.timeout(4500)
-  });
-  if (!response.ok) throw new Error('Wikimedia Commons search unavailable');
-  const data = await response.json();
-  return (data.query?.pages || []).sort((a,b) => a.index - b.index).flatMap(pageInfo => {
-    const image = pageInfo.imageinfo?.[0];
-    const license = image?.extmetadata?.License?.value;
-    if (!image?.thumburl || !['cc0','pd'].includes(license) || image.mime !== 'image/jpeg') return [];
-    const ratio = image.width / image.height;
-    if (orientation && (orientation === 'vertical' ? ratio > 1 : ratio < 1)) return [];
-    return [{
-      id: `commons-${pageInfo.pageid}`, provider: 'Wikimedia Commons',
-      name: pageInfo.title.replace(/^File:|\.[^.]+$/g,'').replaceAll('_',' '),
-      credit: `Wikimedia Commons / ${image.extmetadata.LicenseShortName?.value || license}`,
-      thumb: image.thumburl,
-      url: image.thumburl,
-      ratio,
-      sourcePage: image.descriptionurl
-    }];
-  });
-}
-
 async function searchPixabay(query, page, orientation) {
   const params = new URLSearchParams({
     key: process.env.PIXABAY_API_KEY, q: query, per_page: '24', page,
@@ -254,7 +221,7 @@ export default async function handler(req, res) {
       const query = String(body.query || 'travel').trim().slice(0,100);
       const page = String(Math.max(1,Math.min(20,Math.trunc(Number(body.page)||1))));
       const orientation = ['horizontal','vertical'].includes(body.orientation) ? body.orientation : '';
-      const providers = [searchCommons];
+      const providers = [];
       if (process.env.PIXABAY_API_KEY) providers.unshift(searchPixabay);
       if (process.env.PEXELS_API_KEY) providers.unshift(searchPexels);
       if (process.env.UNSPLASH_ACCESS_KEY) providers.unshift(searchUnsplash);
