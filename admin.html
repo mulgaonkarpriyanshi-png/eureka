@@ -206,6 +206,12 @@ tr:hover td{background:var(--cream)}
 .trip-editor-workspace.canva-phase1 .trip-editor-form button[onclick*="addGroupTrip"]{display:none!important}
 .trip-editor-workspace.editor-hidden{grid-template-columns:1fr}
 .trip-editor-workspace.editor-hidden .trip-editor-form{display:none}
+.canva-stock-panel{padding:12px;margin-bottom:12px;background:#fff;border:1px solid var(--border);border-radius:12px}
+.canva-stock-panel header,.canva-stock-panel form{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.canva-stock-panel header{justify-content:space-between}
+.canva-stock-panel input{min-width:0;flex:1;padding:8px;border:1px solid var(--border2);border-radius:8px}
+.canva-stock-panel .image-library-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.canva-stock-panel .image-library-item{cursor:grab}
 .main:has(.trip-editor-workspace.editor-hidden) .topbar,
 .app:has(.trip-editor-workspace.editor-hidden) > .sidebar,
 .app:has(.trip-editor-workspace.editor-hidden) > .sidebar-toggle-rail,
@@ -800,6 +806,10 @@ async function runGlobalImageFill() {
   finally{button.disabled=false;}
 }
 async function openImageLibrary(inputId, previewId, source) {
+  if(source==='stock'&&document.querySelector('.trip-editor-workspace')){
+    openCanvaStockPanel(inputId);
+    return;
+  }
   IMAGE_LIBRARY_TARGET = { inputId:inputId, previewId:previewId };
   var title = source === 'drive' ? 'Pick from Google Drive' : source === 'stock' ? 'Search Stock Photos' : 'Website Image Gallery';
   var suggestedQuery = imageLibrarySuggestedQuery(inputId);
@@ -813,6 +823,62 @@ async function openImageLibrary(inputId, previewId, source) {
   } else {
     searchImageLibrary(source);
   }
+}
+function openCanvaStockPanel(inputId) {
+  var workspace=document.querySelector('.trip-editor-workspace');
+  if(!workspace)return;
+  if(workspace.classList.contains('editor-hidden'))toggleCanvaEditorPanel();
+  var editor=workspace.querySelector('.trip-editor-form');
+  var panel=editor.querySelector('.canva-stock-panel');
+  if(!panel){
+    panel=document.createElement('section');
+    panel.className='canva-stock-panel';
+    panel.innerHTML='<header><strong>Stock photos</strong><button type="button" class="image-source-btn">Close</button></header>'+
+      '<form><input type="search" aria-label="Search stock photos" required><button type="submit" class="image-source-btn">Search</button></form>'+
+      '<p class="hint">Drag a photo onto an image slot in the preview.</p><div role="status"></div>';
+    editor.prepend(panel);
+    panel.querySelector('header button').onclick=function(){panel.hidden=true;};
+    panel.querySelector('form').onsubmit=function(event){event.preventDefault();searchCanvaStockPanel(panel);};
+  }
+  panel.hidden=false;
+  var search=panel.querySelector('input');
+  if(inputId||!search.value)search.value=imageLibrarySuggestedQuery(inputId);
+  editor.scrollTop=0;
+  searchCanvaStockPanel(panel);
+}
+async function searchCanvaStockPanel(panel) {
+  var query=panel.querySelector('input').value.trim();
+  if(!query)return;
+  var results=panel.querySelector('[role="status"]');
+  var request=(panel.stockRequest||0)+1;
+  panel.stockRequest=request;
+  results.textContent='Searching…';
+  try{
+    var data=await imageLibraryRequest({mode:'stock_search',query:query,page:1});
+    if(request!==panel.stockRequest)return;
+    var items=(data.items||[]).filter(function(item){return item.thumb||item.url;});
+    results.innerHTML=items.length?'<div class="image-library-grid"></div>':'No photos found.';
+    var grid=results.firstElementChild;
+    items.forEach(function(item){
+      var tile=document.createElement('div');
+      tile.className='image-library-item';
+      tile.draggable=true;
+      var image=document.createElement('img');
+      image.src=item.thumb||item.url;
+      image.alt=item.name||'Stock photo';
+      image.draggable=false;
+      image.loading='lazy';
+      var credit=document.createElement('span');
+      credit.textContent=item.credit||'Stock photo';
+      tile.append(image,credit);
+      tile.addEventListener('dragstart',function(event){
+        event.dataTransfer.effectAllowed='copy';
+        event.dataTransfer.setData('application/x-eureka-stock-photo',JSON.stringify({id:item.id,thumb:item.thumb||item.url,url:item.url||''}));
+        event.dataTransfer.setData('text/uri-list',item.thumb||item.url);
+      });
+      grid.appendChild(tile);
+    });
+  }catch(error){if(request===panel.stockRequest)results.textContent=error.message;}
 }
 async function searchImageLibrary(source) {
   var q = val('imageLibraryQuery').trim();
@@ -1176,6 +1242,7 @@ function mountTripEditorPreview(kind, tripId) {
     '<button type="button" class="canva-toolbar-btn" onclick="toggleCanvaHistory()" title="Version history">◴</button>' +
     '<button type="button" class="canva-toolbar-btn" onclick="discardCanvaDraft()" title="Discard local changes">×</button>' +
     '<details class="canva-photo-fill" id="canvaPhotoFill"><summary class="image-source-btn">Auto-fill photos</summary></details>' +
+    '<button type="button" class="image-source-btn" onclick="openCanvaStockPanel()">Stock photos</button>' +
     '<button type="button" class="image-source-btn" id="canvaPanelToggle" aria-expanded="false" onclick="toggleCanvaEditorPanel()">☰ Show editor</button>' +
     '<button type="button" class="image-source-btn" onclick="setTripPreviewMode(\'desktop\')">🖥 Desktop</button>' +
     '<button type="button" class="image-source-btn" onclick="setTripPreviewMode(\'mobile\')">📱 Mobile</button>' +
@@ -1393,10 +1460,16 @@ async function dropCanvaPreviewImage(event, node) {
   var input = document.getElementById(node.dataset.canvaInputId);
   if (!input) return;
   var transfer = event.dataTransfer;
+  var stockData=transfer.getData('application/x-eureka-stock-photo');
   var file = transfer.files[0];
   var url = transfer.getData('text/uri-list').split(/\r?\n/).find(function(line){return line && !line.startsWith('#');}) || transfer.getData('text/plain').trim();
   try {
-    if (file) {
+    var stock=stockData?JSON.parse(stockData):null;
+    if(stock){
+      url=await imageNaturalRatio(stock.thumb,node.ownerDocument)?stock.thumb:
+        await imageNaturalRatio(stock.url,node.ownerDocument)?stock.url:'';
+      if(!url)throw new Error('This stock photo could not load. Your current image was kept.');
+    } else if (file) {
       if (!/^image\/(jpe?g|png|webp)$/i.test(file.type) || file.size > 5*1024*1024) {
         throw new Error('Choose a JPG, PNG or WebP image up to 5 MB.');
       }
@@ -1411,7 +1484,8 @@ async function dropCanvaPreviewImage(event, node) {
     if (!/^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(url)) {
       throw new Error('Drop an image file or an HTTPS image link.');
     }
-    if (file) registerDraftImage(input,'computer','',url,'');
+    if(stock)registerDraftImage(input,'stock',stock.id,url,stock.url);
+    else if (file) registerDraftImage(input,'computer','',url,'');
     else {
       if (DRAFT_IMAGE_IMPORTS[url]) input.dataset.draftImageUrl=url;
       else delete input.dataset.draftImageUrl;
