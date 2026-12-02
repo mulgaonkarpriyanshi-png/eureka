@@ -633,14 +633,16 @@ function imageSearchPlan(field, index) {
   var country=imageContentText(ctx.country), destination=imageContentText(ctx.destination);
   var routes=ctx.route.split(/[|•,–—]/).map(imageContentText).filter(Boolean);
   var title=imageContentText(ctx.title);
+  var region=title.match(/\b(Bali|Vietnam|Thailand|Philippines|Malaysia|Singapore|Sri Lanka|Egypt|Japan|Maldives|Dubai|Nepal|Bhutan|Cambodia)\b/i);
+  country=country||(region?region[0]:destination);
   var hero=/hero|banner|background/i.test(label);
   var location=heading.split(/\s+&\s+|\s+and\s+|\s[-–—:]\s/)[0]
-    .replace(/^(?:day\s*\d+\s*[-:.]?\s*)?(?:welcome to|arrive in|arrival in|discover|explore|farewell|welcome|arrival|departure from)\s+/i,'')
+    .replace(/^(?:day\s*\d+\s*[-:.]?\s*)?(?:welcome to|arrive in|arrival in|touch down in|touch down|discover|explore|farewell|welcome|arrival|departure from)\s+/i,'')
     .replace(/\b(adventure|wonders|nights|experience|escape|journey|exploration|tour|luxury|premium|beautiful|scenic)\b/gi,'').trim();
   if(!heading)location=hero?destination:(routes[index%Math.max(1,routes.length)]||destination);
   var subject=imageSearchWords(location,5).join(' ')||destination;
   function sceneFor(text){
-    var rules=[[/hotel|resort|accommodation/,'hotel'],[/bridge/,'bridge'],[/tunnel/,'tunnels'],[/temple|pagoda/,'temple'],[/mountain|volcano/,'mountain'],[/cave/,'cave'],[/food|cuisine|cooking/,'food'],[/cruise|kayak|boat/,'boat'],[/beach|coast/,'beach'],[/waterfall/,'waterfall'],[/rice|terrace/,'rice terraces'],[/market/,'market'],[/night|lantern/,'night'],[/skyline/,'skyline'],[/city|street|quarter/,'street']];
+    var rules=[[/hotel|resort|accommodation/,'hotel'],[/surf/,'surfing'],[/snorkel|diving/,'snorkeling'],[/hike|hiking|trek/,'hiking'],[/sunset/,'sunset'],[/bridge/,'bridge'],[/tunnel/,'tunnels'],[/temple|pagoda/,'temple'],[/mountain|volcano/,'mountain'],[/cave/,'cave'],[/food|cuisine|cooking/,'food'],[/cruise|kayak|boat/,'boat'],[/beach|coast/,'beach'],[/waterfall/,'waterfall'],[/rice|terrace/,'rice terraces'],[/market/,'market'],[/night|lantern/,'night'],[/skyline/,'skyline'],[/city|street|quarter/,'street']];
     for(var r=0;r<rules.length;r++)if(rules[r][0].test(text.toLowerCase()))return rules[r][1];
     return '';
   }
