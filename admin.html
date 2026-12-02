@@ -490,11 +490,22 @@ function registerDraftImage(input, source, id, previewUrl, sourceUrl) {
   input.dispatchEvent(new Event('input', { bubbles:true }));
 }
 
+async function prepareStockSelection(item) {
+  if (!item.selectionToken && !/^unsplash-/.test(item.id || '')) return item;
+  var token=item.selectionToken;
+  if(!token)try{token=new URL(item.url||item.thumb).hash.replace(/^#eureka-photo=/,'');}catch(e){}
+  var selected=await imageLibraryRequest({mode:'stock_select',token:token});
+  return Object.assign({},item,{thumb:selected.url,url:selected.url});
+}
+
 async function materializeDraftImages(value) {
   var imported = {};
   async function walk(node) {
     if (typeof node === 'string') {
       var draft = DRAFT_IMAGE_IMPORTS[node];
+      if (!draft && /^https:\/\/images\.unsplash\.com\/[^#]+#eureka-photo=/.test(node)) {
+        draft = {source:'stock',url:node};
+      }
       if (!draft && /^data:image\/(?:jpeg|png|webp);base64,/i.test(node)) {
         draft = DRAFT_IMAGE_IMPORTS[node] = {source:'computer'};
       }
@@ -537,6 +548,7 @@ function setImageLibraryTarget(url) {
 }
 async function imageLibraryRequest(payload) {
   var r = await fetch(IMAGE_LIBRARY_ENDPOINT, {
+    signal:AbortSignal.timeout(12000),
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
   });
   var data = await r.json().catch(function(){ return {}; });
@@ -552,7 +564,8 @@ function renderImageLibraryItems(items, source) {
       ? "setImageLibraryTarget(" + JSON.stringify(String(item.url||'')) + ")"
       : "selectDraftImageLibraryItem("+JSON.stringify(source)+","+JSON.stringify(String(item.id||''))+","+JSON.stringify(String(item.thumb||item.url||''))+","+JSON.stringify(String(item.url||''))+")";
     var credit = item.credit ? '<span class="image-library-credit">'+esc(item.credit)+'</span>' : '';
-    return '<button type="button" class="image-library-item" onclick="'+esc(action)+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span>'+credit+'</button>';
+    if(item.provider==='Unsplash')credit='<span class="image-library-credit">Photo by <a target="_blank" rel="noopener noreferrer" href="'+esc(item.authorUrl)+'">'+esc(item.author)+'</a> on <a target="_blank" rel="noopener noreferrer" href="https://unsplash.com/?utm_source=eureka_trips&amp;utm_medium=referral">Unsplash</a></span>';
+    return '<div class="image-library-item"><button type="button" onclick="'+esc(action)+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span></button>'+credit+'</div>';
   }).join('') + '</div>';
 }
 function imageLibrarySuggestedQuery(inputId) {
@@ -740,7 +753,7 @@ async function runGlobalImageFill() {
         var queryWords=imageSearchWords(intent,7);
         var conciseQuery=isHero?context.destination:queryWords.join(' ');
         var orientation=fieldTargetRatio(field)<.9?'vertical':'horizontal';
-        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:orientation,page:1}); items=sr.items||[];
+        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:orientation,page:1}).catch(function(){return {items:[]};}); items=sr.items||[];
         var relevanceWords=queryWords.filter(function(w){return !/^(travel|scenic|iconic|landscape|destination|view|friends|candid|local)$/i.test(w);});
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
@@ -754,6 +767,10 @@ async function runGlobalImageFill() {
       var hero=input.id==='tp_img'&&previewDoc&&previewDoc.getElementById('heroImgEl');
       var originalHero=hero&&hero.getAttribute('src');
       var fallbackQueries=[];
+      if(source==='stock'&&field.dataset.imageInput!=='tp_img'){
+        var fallbackContext=imageIntentContext();
+        fallbackQueries=[{query:fallbackContext.destination,page:1}];
+      }
       if(source==='stock'&&field.dataset.imageInput==='tp_img'){
         var stops=context.route.split(/[|•,–—]/).slice(1,5).map(function(stop){return stop.trim();}).filter(Boolean);
         fallbackQueries=Array.from(new Set([context.destination+' skyline'].concat(stops,[context.country])))
@@ -777,7 +794,7 @@ async function runGlobalImageFill() {
         }
         if(previewUrl||!fallbackQueries.length||!input.isConnected||input.value!==startingValues.get(input))break;
         var search=fallbackQueries.shift();
-        var fallback=await imageLibraryRequest({mode:'stock_search',query:search.query,orientation:orientation,page:search.page});
+        var fallback=await imageLibraryRequest({mode:'stock_search',query:search.query,orientation:orientation,page:search.page}).catch(function(){return {items:[]};});
         items=(fallback.items||[]).filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       }
       if(!previewUrl){
@@ -788,6 +805,11 @@ async function runGlobalImageFill() {
         continue;
       }
       if(!input.isConnected||input.value!==startingValues.get(input))continue;
+      if(source==='stock'){
+        try{item=await prepareStockSelection(item);previewUrl=item.thumb||item.url;}
+        catch(error){if(hero&&originalHero)hero.src=originalHero;if(input.id==='tp_img')heroFailed=true;continue;}
+        if(!input.isConnected||input.value!==startingValues.get(input))continue;
+      }
       var itemKey=String(item.id||item.url); used[itemKey]=1;
       if(input){
         if(source==='gallery'){input.value=item.url;delete input.dataset.draftImageUrl;input.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -870,6 +892,7 @@ async function searchCanvaStockPanel(panel) {
     var items=(data.items||[]).filter(function(item){return item.thumb||item.url;});
     results.innerHTML=items.length?'<div class="image-library-grid"></div>':'No photos found.';
     var grid=results.firstElementChild;
+    if(data.providers){var health=document.createElement('p');health.className='hint';health.textContent=data.providers.map(function(p){return p.provider+': '+(p.status==='ok'?p.count+' photos':'temporarily unavailable');}).join(' · ');results.appendChild(health);}
     items.forEach(function(item){
       var tile=document.createElement('div');
       tile.className='image-library-item';
@@ -881,12 +904,17 @@ async function searchCanvaStockPanel(panel) {
       var credit=document.createElement(/^https:\/\//i.test(item.sourcePage||'')?'a':'span');
       credit.textContent=item.credit||'Stock photo';
       if(credit.tagName==='A'){
-        credit.href=item.sourcePage;
+        credit.href=item.authorUrl||item.sourcePage;
         credit.target='_blank';
         credit.rel='noopener noreferrer';
         credit.draggable=false;
       }
       tile.append(image,credit);
+      if(item.provider==='Unsplash'){
+        var providerLink=document.createElement('a');providerLink.textContent='Unsplash';
+        providerLink.href='https://unsplash.com/?utm_source=eureka_trips&utm_medium=referral';
+        providerLink.target='_blank';providerLink.rel='noopener noreferrer';tile.appendChild(providerLink);
+      }
       image.addEventListener('load',function(){tile.draggable=true;});
       image.addEventListener('error',function(){
         if(item.url&&image.getAttribute('src')!==item.url){image.src=item.url;return;}
@@ -895,7 +923,7 @@ async function searchCanvaStockPanel(panel) {
       });
       tile.addEventListener('dragstart',function(event){
         event.dataTransfer.effectAllowed='copy';
-        event.dataTransfer.setData('application/x-eureka-stock-photo',JSON.stringify({id:item.id,thumb:image.src,url:item.url||image.src}));
+        event.dataTransfer.setData('application/x-eureka-stock-photo',JSON.stringify({id:item.id,thumb:image.src,url:item.url||image.src,selectionToken:item.selectionToken}));
         event.dataTransfer.setData('text/uri-list',image.src);
       });
       grid.appendChild(tile);
@@ -927,6 +955,10 @@ async function selectDraftImageLibraryItem(source, id, previewUrl, sourceUrl) {
   } finally {target.loading=false;}
   if(IMAGE_LIBRARY_TARGET!==target||!input.isConnected||!document.getElementById('modalOverlay').classList.contains('open'))return;
   if(!url){toast('This photo could not load. Your current image was kept. Choose another photo.','error');return;}
+  if(source==='stock'&&/^unsplash-/.test(id)){
+    try{var selected=await prepareStockSelection({id:id,thumb:url,url:sourceUrl});url=selected.url;sourceUrl=selected.url;}
+    catch(error){toast(error.message,'error');return;}
+  }
   registerDraftImage(input,source,id,url,sourceUrl);
   previewImg(input,target.previewId);
   closeModal();
@@ -1489,6 +1521,7 @@ async function dropCanvaPreviewImage(event, node) {
   try {
     var stock=stockData?JSON.parse(stockData):null;
     if(stock){
+      stock=await prepareStockSelection(stock);
       url=await imageNaturalRatio(stock.thumb,node.ownerDocument)?stock.thumb:
         await imageNaturalRatio(stock.url,node.ownerDocument)?stock.url:'';
       if(!url)throw new Error('This stock photo could not load. Your current image was kept.');
@@ -6006,5 +6039,6 @@ function toggleWebsiteAdminSidebar(button) {
   button.title = label;
 }
 </script>
+<script src="/stock-photo-credits.js" defer></script>
 </body>
 </html>

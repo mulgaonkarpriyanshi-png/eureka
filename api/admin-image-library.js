@@ -86,7 +86,7 @@ async function searchPexels(query, page, orientation) {
   if (!response.ok) throw new Error('Pexels search unavailable');
   const data = await response.json();
   return (data.photos || []).map(photo => ({
-    id: `pexels-${photo.id}`,
+    id: `pexels-${photo.id}`, provider: 'Pexels',
     name: photo.alt || query,
     credit: `Pexels / ${photo.photographer}`,
     thumb: photo.src.medium,
@@ -118,7 +118,7 @@ async function searchCommons(query, page, orientation) {
     const ratio = image.width / image.height;
     if (orientation && (orientation === 'vertical' ? ratio > 1 : ratio < 1)) return [];
     return [{
-      id: `commons-${pageInfo.pageid}`,
+      id: `commons-${pageInfo.pageid}`, provider: 'Wikimedia Commons',
       name: pageInfo.title.replace(/^File:|\.[^.]+$/g,'').replaceAll('_',' '),
       credit: `Wikimedia Commons / ${image.extmetadata.LicenseShortName?.value || license}`,
       thumb: image.thumburl,
@@ -139,11 +139,69 @@ async function searchPixabay(query, page, orientation) {
   if (!response.ok) throw new Error('Pixabay search unavailable');
   const data = await response.json();
   return (data.hits || []).map(photo => ({
-    id: String(photo.id), name: photo.tags || 'Pixabay photo',
+    id: String(photo.id), provider: 'Pixabay', name: photo.tags || 'Pixabay photo',
     credit: photo.user ? `Pixabay / ${photo.user}` : 'Pixabay',
     thumb: photo.webformatURL, url: photo.largeImageURL || photo.webformatURL,
     ratio: photo.imageWidth / photo.imageHeight || 1.45, sourcePage: photo.pageURL
   }));
+}
+
+// Bounded per-instance cache also coalesces simultaneous auto-fill requests.
+const stockCache = new Map();
+function cachedSearch(provider, query, page, orientation) {
+  const key = JSON.stringify([provider.name, query.toLowerCase(), page, orientation]);
+  const cached = stockCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.promise;
+  if (stockCache.size >= 150) stockCache.delete(stockCache.keys().next().value);
+  const entry = { expires: Date.now() + (provider === searchPixabay ? 86400000 : 600000) };
+  entry.promise = provider(query, page, orientation).catch(error => {
+    stockCache.delete(key);
+    throw error;
+  });
+  stockCache.set(key, entry);
+  return entry.promise;
+}
+
+function signPhoto(photo) {
+  const payload = b64(JSON.stringify(photo));
+  return payload + '.' + crypto.createHmac('sha256', process.env.UNSPLASH_ACCESS_KEY).update(payload).digest('base64url');
+}
+function readPhoto(token) {
+  if (!process.env.UNSPLASH_ACCESS_KEY) throw new Error('Unsplash is not configured');
+  const [payload, signature] = String(token || '').split('.');
+  const expected = crypto.createHmac('sha256', process.env.UNSPLASH_ACCESS_KEY).update(payload || '').digest('base64url');
+  if (!signature || signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw new Error('Invalid stock photo selection');
+  return JSON.parse(Buffer.from(payload, 'base64url').toString());
+}
+function creditedUrl(url, token) {
+  const image = new URL(url);
+  if (image.origin !== 'https://images.unsplash.com' || !image.searchParams.has('ixid')) throw new Error('Invalid Unsplash image');
+  image.hash = 'eureka-photo=' + token;
+  return image.href;
+}
+function referral(url) {
+  const link = new URL(url);
+  if (link.origin !== 'https://unsplash.com') throw new Error('Invalid Unsplash attribution');
+  link.searchParams.set('utm_source', 'eureka_trips');
+  link.searchParams.set('utm_medium', 'referral');
+  return link.href;
+}
+async function searchUnsplash(query, page, orientation) {
+  const params = new URLSearchParams({ query, page, per_page: '20', content_filter: 'high' });
+  if (orientation) params.set('orientation', orientation === 'vertical' ? 'portrait' : 'landscape');
+  const response = await fetch(`https://api.unsplash.com/search/photos?${params}`, {
+    headers: { Authorization: `Client-ID ${process.env.UNSPLASH_ACCESS_KEY}`, 'Accept-Version': 'v1' },
+    signal: AbortSignal.timeout(4500)
+  });
+  if (!response.ok) throw new Error('Unsplash search unavailable');
+  const data = await response.json();
+  return (data.results || []).map(photo => {
+    const attribution = { provider: 'Unsplash', author: photo.user.name, authorUrl: referral(photo.user.links.html), sourcePage: referral(photo.links.html) };
+    const token = signPhoto({ ...attribution, id: photo.id, url: photo.urls.regular, download: photo.links.download_location });
+    return { ...attribution, id: `unsplash-${photo.id}`, name: photo.alt_description || photo.description || query,
+      credit: `Photo by ${photo.user.name} on Unsplash`, selectionToken: token,
+      thumb: creditedUrl(photo.urls.small, token), url: creditedUrl(photo.urls.regular, token), ratio: photo.width / photo.height };
+  });
 }
 
 export default async function handler(req, res) {
@@ -199,17 +257,33 @@ export default async function handler(req, res) {
       const providers = [searchCommons];
       if (process.env.PIXABAY_API_KEY) providers.unshift(searchPixabay);
       if (process.env.PEXELS_API_KEY) providers.unshift(searchPexels);
-      const responses = await Promise.allSettled(providers.map(search => search(query,page,orientation)));
+      if (process.env.UNSPLASH_ACCESS_KEY) providers.unshift(searchUnsplash);
+      const responses = await Promise.allSettled(providers.map(search => cachedSearch(search,query,page,orientation)));
       const lists = responses.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
       if (!lists.length) throw new Error('Stock photo providers are temporarily unavailable');
       const items = [];
       for (let i=0;i<Math.max(...lists.map(list=>list.length));i++) {
         for (const list of lists) if (list[i]) items.push(list[i]);
       }
-      return send(res,200,{items});
+      const providerStatus = responses.map((result, i) => ({ provider: providers[i].name.replace('search', ''), status: result.status === 'fulfilled' ? 'ok' : 'unavailable', count: result.status === 'fulfilled' ? result.value.length : 0 }));
+      return send(res,200,{items, providers: providerStatus});
+    }
+    if (mode === 'stock_select') {
+      const photo = readPhoto(body.token);
+      const download = new URL(photo.download);
+      if (download.origin !== 'https://api.unsplash.com' || download.pathname !== `/photos/${photo.id}/download`) throw new Error('Invalid download tracking endpoint');
+      const response = await fetch(download.href, { headers: { Authorization: `Client-ID ${process.env.UNSPLASH_ACCESS_KEY}`, 'Accept-Version': 'v1' }, signal: AbortSignal.timeout(4500), redirect: 'error' });
+      if (!response.ok) throw new Error('Unsplash could not record this selection. Please try again.');
+      const selected = signPhoto({ ...photo, selected: true });
+      return send(res, 200, { url: creditedUrl(photo.url, selected) });
     }
     if (mode === 'stock_import') {
       const url = new URL(String(body.url || ''));
+      if (url.origin === 'https://images.unsplash.com') {
+        const photo = readPhoto(url.hash.replace(/^#eureka-photo=/, ''));
+        if (!photo.selected) throw new Error('Choose this Unsplash photo again before saving');
+        return send(res, 200, { url: creditedUrl(photo.url, signPhoto(photo)) });
+      }
       const hosts = ['cdn.pixabay.com','images.pexels.com','upload.wikimedia.org'];
       if (url.protocol !== 'https:' || url.port || url.username || url.password || !hosts.includes(url.hostname)) {
         return send(res,400,{error:'Unsupported stock image host'});
