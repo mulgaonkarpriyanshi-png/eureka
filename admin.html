@@ -722,6 +722,7 @@ async function runGlobalImageFill() {
     return [input,input.value];
   }));
   var heroFailed=false;
+  var heroWasBlank=false;
   button.disabled=true; globalImageNote('Preparing '+fields.length+' image slots…');
   try {
     if(source==='gallery') gallery=await websiteGalleryItems();
@@ -750,6 +751,8 @@ async function runGlobalImageFill() {
       } else items=gallery||[];
       items=items.filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       var previewUrl='';
+      var hero=input.id==='tp_img'&&previewDoc&&previewDoc.getElementById('heroImgEl');
+      var originalHero=hero&&hero.getAttribute('src');
       var fallbackQueries=[];
       if(source==='stock'&&field.dataset.imageInput==='tp_img'){
         var stops=context.route.split(/[|•,–—]/).slice(1,5).map(function(stop){return stop.trim();}).filter(Boolean);
@@ -763,47 +766,55 @@ async function runGlobalImageFill() {
           item=pickBestImage(items,field,used);
           if(!item)break;
           var candidate=source==='gallery'?item.url:item.thumb||item.url;
-          if(await imageNaturalRatio(candidate,previewDoc)){previewUrl=candidate;break;}
+          if(await imageNaturalRatio(candidate,previewDoc)){
+            if(!input.isConnected||input.value!==startingValues.get(input))break;
+            if(!hero||await tryAutoFillHero(hero,candidate,originalHero,input,startingValues.get(input))){
+              previewUrl=candidate;
+              break;
+            }
+          }
           items=items.filter(function(photo){return photo!==item;});
         }
-        if(previewUrl||!fallbackQueries.length)break;
+        if(previewUrl||!fallbackQueries.length||!input.isConnected||input.value!==startingValues.get(input))break;
         var search=fallbackQueries.shift();
         var fallback=await imageLibraryRequest({mode:'stock_search',query:search.query,orientation:orientation,page:search.page});
         items=(fallback.items||[]).filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       }
       if(!previewUrl){
-        if(field.dataset.imageInput==='tp_img')heroFailed=true;
+        if(input.id==='tp_img'&&input.value===startingValues.get(input)){
+          heroFailed=true;
+          heroWasBlank=hero?!hero.naturalWidth:!input.value;
+        }
         continue;
       }
       if(!input.isConnected||input.value!==startingValues.get(input))continue;
       var itemKey=String(item.id||item.url); used[itemKey]=1;
       if(input){
-        var previousValue=input.value,previousDraft=input.dataset.draftImageUrl;
         if(source==='gallery'){input.value=item.url;delete input.dataset.draftImageUrl;input.dispatchEvent(new Event('input',{bubbles:true}));}
         else registerDraftImage(input,source,item.id,previewUrl,item.url||'');
-        var hero=input.id==='tp_img'&&previewDoc&&previewDoc.getElementById('heroImgEl');
-        if(hero){
-          var visible=await hero.decode().then(function(){return hero.naturalWidth>0&&hero.getAttribute('src')===previewUrl;},function(){return false;});
-          if(input.value!==previewUrl)continue;
-          if(!visible){
-            input.value=previousValue;
-            if(previousDraft)input.dataset.draftImageUrl=previousDraft;
-            else delete input.dataset.draftImageUrl;
-            input.dispatchEvent(new Event('input',{bubbles:true}));
-            heroFailed=true;
-            continue;
-          }
-        }
         previewImg(input,field.dataset.imagePreview);completed++;
       }
     }
     var message=completed+' of '+fields.length+' slots received a new draft photo.';
-    if(heroFailed)message+=' No different hero photo loaded. The previous hero was kept.';
+    if(heroFailed)message+=heroWasBlank?' No hero photo loaded, so the hero is still blank.':' No different hero photo loaded. The previous hero was kept.';
     else if(completed<fields.length)message+=' Slots without a different loadable photo were kept.';
     globalImageNote(message,completed<fields.length);
     toast(message,completed===fields.length?'success':'error',true);
   } catch(e){globalImageNote('Could not finish: '+e.message,true);toast('Image auto-fill stopped: '+e.message,'error');}
   finally{button.disabled=false;}
+}
+async function tryAutoFillHero(hero,url,original,input,startingValue) {
+  hero.referrerPolicy='no-referrer';
+  hero.src=url;
+  var loaded=await hero.decode().then(function(){
+    return hero.naturalWidth>0&&hero.getAttribute('src')===url;
+  },function(){return false;});
+  if(input.value!==startingValue||!hero.isConnected)return false;
+  if(!loaded){
+    if(original)hero.src=original;
+    else hero.removeAttribute('src');
+  }
+  return loaded;
 }
 async function openImageLibrary(inputId, previewId, source) {
   if(source==='stock'&&document.querySelector('.trip-editor-workspace')){
