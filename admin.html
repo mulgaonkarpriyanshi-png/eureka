@@ -387,6 +387,7 @@ async function sbInsert(table, data) {
 }
 async function sbUpdate(table, id, data, idCol) {
   idCol = idCol || 'id';
+  if(CANVA_PUBLISH_BATCH)return queueCanvaPublishUpdate(table,id,data,idCol);
   data = await materializeDraftImages(data);
   var r = await fetch(SB_URL + '/' + table + '?' + idCol + '=eq.' + id, { method: 'PATCH', headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' }, body: JSON.stringify(data) });
   var result = await r.json();
@@ -399,6 +400,9 @@ async function sbDelete(table, id, idCol) {
   if (!r.ok) { var result = await r.json().catch(function(){return {};}); console.error('Supabase delete error [' + table + ']', result); throw new Error(result.message || 'Delete failed'); }
 }
 async function sbUpsert(table, data, onConflict) {
+  if(CANVA_PUBLISH_BATCH&&table==='settings'&&onConflict==='key'){
+    (Array.isArray(data)?data:[data]).forEach(function(row){if(CURRENT_ADMIN_SETTINGS[row.key]!==row.value)CANVA_PUBLISH_BATCH.settings.set(row.key,row);});return [];
+  }
   data = await materializeDraftImages(data);
   var url = SB_URL + '/' + table;
   if (onConflict) url += '?on_conflict=' + onConflict;
@@ -421,7 +425,9 @@ async function storeAdminImage(file) {
     var error = await response.json().catch(function(){return {};});
     throw new Error(error.message || 'Upload failed');
   }
-  return STORAGE_URL + '/object/public/' + BUCKET + '/' + filename;
+  var url=STORAGE_URL + '/object/public/' + BUCKET + '/' + filename;
+  rememberWebsiteGalleryImage(url,file.name||filename);
+  return url;
 }
 async function uploadImage(file, targetInputId, previewId, progressId, statusId) {
   if (!file) return;
@@ -480,6 +486,7 @@ function previewImg(input, previewId) {
 
 var IMAGE_LIBRARY_TARGET = null;
 var IMAGE_LIBRARY_ENDPOINT = '/api/admin-image-library';
+var WEBSITE_GALLERY_CACHE={items:null,expires:0,pending:null};
 var DRAFT_IMAGE_IMPORTS = {};
 
 function registerDraftImage(input, source, id, previewUrl, sourceUrl) {
@@ -512,9 +519,11 @@ async function materializeDraftImages(value) {
       if (!draft) return node;
       if (draft.persistedUrl) return window.EurekaImageFraming?EurekaImageFraming.copy(draft.persistedUrl,node):draft.persistedUrl;
       if (!imported[node]) {
-        var savedUrl = draft.source === 'computer'
-          ? await storeAdminImage(await (await fetch(node.split('#')[0])).blob())
-          : (await imageLibraryRequest({ mode:draft.source+'_import', id:draft.id, url:draft.url })).url;
+        if(!draft.pending)draft.pending=(async function(){
+          var url=draft.source==='computer'?await storeAdminImage(await (await fetch(node.split('#')[0])).blob()):(await imageLibraryRequest({mode:draft.source+'_import',id:draft.id,url:draft.url})).url;
+          draft.persistedUrl=url;return url;
+        })().finally(function(){draft.pending=null;});
+        var savedUrl = await draft.pending;
         if(window.EurekaImageFraming)savedUrl=EurekaImageFraming.copy(savedUrl,node);
         imported[node] = savedUrl;
         draft.persistedUrl = savedUrl;
@@ -566,7 +575,7 @@ function renderImageLibraryItems(items, source) {
       : "selectDraftImageLibraryItem("+JSON.stringify(source)+","+JSON.stringify(String(item.id||''))+","+JSON.stringify(String(item.thumb||item.url||''))+","+JSON.stringify(String(item.url||''))+")";
     var credit = item.credit ? '<span class="image-library-credit">'+esc(item.credit)+'</span>' : '';
     if(item.provider==='Unsplash')credit='<span class="image-library-credit">Photo by <a target="_blank" rel="noopener noreferrer" href="'+esc(item.authorUrl)+'">'+esc(item.author)+'</a> on <a target="_blank" rel="noopener noreferrer" href="https://unsplash.com/?utm_source=eureka_trips&amp;utm_medium=referral">Unsplash</a></span>';
-    return '<div class="image-library-item"><button type="button" onclick="'+esc(action)+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span></button>'+credit+'</div>';
+    return '<div class="image-library-item"><button type="button" onclick="'+esc(action)+'"><img loading="lazy" decoding="async"'+(source==='gallery'?' onload="rememberWebsiteGalleryRatio(this)"':'')+' referrerpolicy="no-referrer" src="'+esc(thumb)+'" alt=""><span>'+esc(label)+'</span></button>'+credit+'</div>';
   }).join('') + '</div>';
 }
 function imageLibrarySuggestedQuery(inputId) {
@@ -724,9 +733,35 @@ function isCurrentFillPhoto(item, input, source) {
   var key=imageFillUrlKey(current);
   return [item.thumb,item.url].some(function(url){return url&&imageFillUrlKey(url)===key;});
 }
-async function websiteGalleryItems() {
-  var data=await imageLibraryRequest({mode:'gallery_search'}), items=data.items||[];
-  await Promise.all(items.slice(0,100).map(async function(x){x.ratio=await imageNaturalRatio(x.thumb);})); return items;
+function rememberWebsiteGalleryImage(url,name){
+  var items=WEBSITE_GALLERY_CACHE.items;
+  if(items&&!items.some(function(item){return item.url===url;}))items.unshift({id:url,name:name,url:url,thumb:url});
+}
+function rememberWebsiteGalleryRatio(image){
+  var ratio=image.naturalHeight?image.naturalWidth/image.naturalHeight:0;
+  var item=(WEBSITE_GALLERY_CACHE.items||[]).find(function(item){return item.thumb===image.getAttribute('src');});if(item&&ratio)item.ratio=ratio;
+}
+function websiteGalleryItems(force) {
+  var cache=WEBSITE_GALLERY_CACHE;
+  function load(){
+    if(!cache.pending){
+      cache.pending=imageLibraryRequest({mode:'gallery_search'}).then(function(data){
+        var items=data.items||[],known=new Map((cache.items||[]).map(function(item){return [item.url,item];}));
+        items.forEach(function(item){var previous=known.get(item.url);if(previous&&previous.ratio)item.ratio=previous.ratio;});
+        cache.items=items;cache.expires=Date.now()+300000;return items;
+      }).finally(function(){cache.pending=null;});
+    }
+    return cache.pending;
+  }
+  if(!force&&cache.items){if(cache.expires<Date.now())load().catch(function(){});return Promise.resolve(cache.items);}
+  return load();
+}
+async function refreshWebsiteGallery(){
+  var target=IMAGE_LIBRARY_TARGET,results=document.getElementById('imageLibraryResults');if(!results)return;
+  var button=document.getElementById('websiteGalleryRefresh');if(button)button.disabled=true;
+  try{var items=await websiteGalleryItems(true);if(target===IMAGE_LIBRARY_TARGET&&results.isConnected)results.innerHTML=renderImageLibraryItems(items,'gallery');}
+  catch(error){toast('Could not refresh gallery: '+error.message,'error',true);}
+  finally{if(button&&button.isConnected)button.disabled=false;}
 }
 async function runGlobalImageFill() {
   var source=val('globalImageSource'), mode=val('globalImageMode');
@@ -841,12 +876,15 @@ async function openImageLibrary(inputId, previewId, source) {
   var title = source === 'drive' ? 'Pick from Google Drive' : source === 'stock' ? 'Search Stock Photos' : 'Website Image Gallery';
   var suggestedQuery = imageLibrarySuggestedQuery(inputId);
   var search = source === 'gallery' ? '' : '<div class="hint" style="margin-bottom:7px">Suggested automatically from this trip and image section. Edit only if you want different results.</div><div style="display:flex;gap:8px"><input id="imageLibraryQuery" type="text" value="'+esc(suggestedQuery)+'" placeholder="Search by destination or activity" style="flex:1;padding:10px 13px;border:1px solid var(--border2);border-radius:8px"><button class="btn-save" onclick="searchImageLibrary(\''+source+'\')">Search</button></div>';
-  openModal(title, search + '<div id="imageLibraryResults"><div class="loading"><div class="spinner"></div> Loading images...</div></div>');
+  var target=IMAGE_LIBRARY_TARGET;
+  var galleryTools=source==='gallery'?'<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button type="button" class="image-source-btn" id="websiteGalleryRefresh" onclick="refreshWebsiteGallery()">Refresh gallery</button></div>':'';
+  openModal(title, search + galleryTools + '<div id="imageLibraryResults">'+(source==='gallery'&&WEBSITE_GALLERY_CACHE.items?renderImageLibraryItems(WEBSITE_GALLERY_CACHE.items,'gallery'):'<div class="loading"><div class="spinner"></div> Loading images...</div>')+'</div>');
+  var results=document.getElementById('imageLibraryResults');
   if (source === 'gallery') {
     try {
       var items = await websiteGalleryItems();
-      document.getElementById('imageLibraryResults').innerHTML = renderImageLibraryItems(items,'gallery');
-    } catch(e) { document.getElementById('imageLibraryResults').innerHTML = '<div class="page-hint">'+esc(e.message)+'</div>'; }
+      if(target===IMAGE_LIBRARY_TARGET&&results.isConnected)results.innerHTML = renderImageLibraryItems(items,'gallery');
+    } catch(e) { if(target===IMAGE_LIBRARY_TARGET&&results.isConnected)results.innerHTML = '<div class="page-hint">'+esc(e.message)+'</div>'; }
   } else {
     searchImageLibrary(source);
   }
@@ -1254,6 +1292,7 @@ function toggle(id, checked, label) {
   return '<div class="toggle-wrap"><button type="button" id="'+id+'" class="toggle'+(checked?' on':'')+'" onclick="this.classList.toggle(\'on\')"></button><span class="toggle-label">'+esc(label)+'</span></div>';
 }
 function toast(msg, type, skipPreviewReload) {
+  if(CANVA_PUBLISHING){if(type==='error'&&CANVA_PUBLISH_BATCH)CANVA_PUBLISH_BATCH.errors.push(msg);return;}
   var t = document.getElementById('toast');
   t.textContent = (type === 'success' ? '✓  ' : type === 'error' ? '✕  ' : 'ℹ  ') + msg;
   t.className = 'toast show ' + (type || '');
@@ -1333,6 +1372,28 @@ function mountTripEditorPreview(kind, tripId) {
 var CANVA_UNDO_STACK = [], CANVA_REDO_STACK = [], CANVA_FIELD_VALUES = {}, CANVA_HISTORY_LOCK = false;
 var CANVA_CONTEXT=null,CANVA_BASELINE=null,CANVA_DRAFT_TIMER=null,CANVA_SELECTED_IMAGE=null,CANVA_IMAGE_STYLES={desktop:{},mobile:{}},CANVA_PREVIEW_MODE='desktop',CANVA_INLINE_EDIT=null;
 var CANVA_PUBLISHING=false,CANVA_PREVIEW_RELOAD_TIMER=null;
+var CANVA_PUBLISH_BATCH=null,CANVA_SAVED_RECORDS=new Map();
+function canvaRecordKey(table,id,idCol){return JSON.stringify([table,idCol||'id',String(id)]);}
+function rememberCanvaRecords(groups){
+  CANVA_SAVED_RECORDS=new Map();
+  Object.keys(groups).forEach(function(table){(groups[table]||[]).forEach(function(row){if(row&&row.id!=null)CANVA_SAVED_RECORDS.set(canvaRecordKey(table,row.id),row);});});
+}
+function queueCanvaPublishUpdate(table,id,data,idCol){
+  var key=canvaRecordKey(table,id,idCol),previous=CANVA_SAVED_RECORDS.get(key)||{},entry=CANVA_PUBLISH_BATCH.updates.get(key)||{table:table,id:id,idCol:idCol,data:{}};
+  Object.keys(data).forEach(function(field){if(JSON.stringify(previous[field])!==JSON.stringify(data[field]))entry.data[field]=data[field];else delete entry.data[field];});
+  if(Object.keys(entry.data).length)CANVA_PUBLISH_BATCH.updates.set(key,entry);else CANVA_PUBLISH_BATCH.updates.delete(key);
+  return [];
+}
+async function flushCanvaPublish(batch){
+  var jobs=Array.from(batch.updates.values()).map(function(entry){return async function(){var result=await sbUpdate(entry.table,entry.id,entry.data,entry.idCol);entry.saved=result&&result[0];};});
+  var settings=Array.from(batch.settings.values());if(settings.length)jobs.push(function(){return sbUpsert('settings',settings,'key');});
+  var next=0,errors=[];
+  await Promise.all(Array.from({length:Math.min(4,jobs.length)},async function(){while(next<jobs.length){var job=jobs[next++];try{await job();}catch(error){errors.push(error);}}}));
+  if(errors.length)throw new Error(errors[0].message||'Some changes could not be published. Please retry.');
+  batch.updates.forEach(function(entry,key){CANVA_SAVED_RECORDS.set(key,Object.assign({},CANVA_SAVED_RECORDS.get(key)||{},entry.saved||entry.data));});
+  settings.forEach(function(row){CURRENT_ADMIN_SETTINGS[row.key]=row.value;});
+  return jobs.length;
+}
 function watchCanvaPreviewReady(frame,kind){
   var readyDoc=null;
   function initialize(){
@@ -1373,7 +1434,7 @@ function persistCanvaDraft(){
   try{localStorage.setItem(canvaStorageKey('draft'),JSON.stringify(captureCanvaSnapshot()));setCanvaStatus('Draft saved locally','saved');}
   catch(error){if(error.name!=='QuotaExceededError')throw error;setCanvaStatus('Draft open · browser storage full','');}
 }
-function scheduleCanvaDraftSave(){clearTimeout(CANVA_DRAFT_TIMER);setCanvaStatus('Unsaved draft','');CANVA_DRAFT_TIMER=setTimeout(persistCanvaDraft,550);}
+function scheduleCanvaDraftSave(){if(CANVA_PUBLISHING)return;clearTimeout(CANVA_DRAFT_TIMER);setCanvaStatus('Unsaved draft','');CANVA_DRAFT_TIMER=setTimeout(persistCanvaDraft,550);}
 function setCanvaStatus(text,state){var s=document.getElementById('canvaDraftStatus');if(s){s.textContent=text;s.className='canva-draft-pill'+(state?' '+state:'');}}
 function initCanvaDraftHistory(form, kind, tripId) {
   CANVA_CONTEXT={kind:kind,tripId:tripId};
@@ -1398,7 +1459,7 @@ function canvaRedo(){var entry=CANVA_REDO_STACK.pop();if(!entry)return;CANVA_UND
 function updateCanvaHistoryUi(){
   var undo=document.getElementById('canvaUndoBtn'),redo=document.getElementById('canvaRedoBtn');if(undo)undo.disabled=!CANVA_UNDO_STACK.length;if(redo)redo.disabled=!CANVA_REDO_STACK.length;markCanvaDraftChanged();
 }
-function markCanvaDraftChanged(){setCanvaStatus('Unsaved draft','');scheduleCanvaDraftSave();}
+function markCanvaDraftChanged(){if(CANVA_PUBLISHING)return;setCanvaStatus('Unsaved draft','');scheduleCanvaDraftSave();}
 function saveCanvaVersion(){
   persistCanvaDraft();var versions=[];try{versions=JSON.parse(localStorage.getItem(canvaStorageKey('versions'))||'[]');}catch(e){}
   versions.unshift(captureCanvaSnapshot());versions=versions.slice(0,20);localStorage.setItem(canvaStorageKey('versions'),JSON.stringify(versions));setCanvaStatus('Version saved','saved');renderCanvaHistory();
@@ -1743,9 +1804,27 @@ function validateCanvaDraft(){var errors=[],name=document.getElementById(CANVA_C
 async function canvaReviewPublish(){
   if(CANVA_PUBLISHING)return;
   var errors=validateCanvaDraft(),box=document.getElementById('canvaValidation');if(errors.length){box.innerHTML='<strong>Fix before publishing</strong>'+errors.map(function(x){return '• '+esc(x);}).join('<br>');box.classList.add('open');setCanvaStatus('Needs review','error');return;}box.classList.remove('open');
-  if(!confirm('Publish this draft to the website now? A local version will be saved first.'))return;saveCanvaVersion();setCanvaStatus('Publishing…','');CANVA_PUBLISHING=true;clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);
-  var mainName=CANVA_CONTEXT.kind==='private'?'saveTrip':'saveGroupTripDetails',calls=[];document.querySelectorAll('.trip-editor-form button[onclick^="save"]').forEach(function(btn){var code=btn.getAttribute('onclick')||'';if(code.indexOf(mainName+'(')!==0&&calls.indexOf(code)<0)calls.push(code);});
-  try{for(var i=0;i<calls.length;i++){var result=eval(calls[i]);if(result&&result.then)await result;}var id=CANVA_CONTEXT.tripId,kind=CANVA_CONTEXT.kind;if(kind==='private')await saveTrip(id);else await saveGroupTripDetails(id);localStorage.removeItem(canvaStorageKey('draft'));if(kind==='private')await editTrip(id);else await editGroupTrip(id);setCanvaStatus('Published','saved');}catch(e){console.error(e);setCanvaStatus('Publish failed','error');toast('Publish failed — no local draft was lost.','error');}finally{CANVA_PUBLISHING=false;}
+  saveCanvaVersion();setCanvaStatus('Publishing…','');CANVA_PUBLISHING=true;clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);clearTimeout(CANVA_DRAFT_TIMER);
+  var button=document.querySelector('.canva-publish-btn');if(button){button.disabled=true;button.textContent='Publishing…';}
+  var workspace=document.querySelector('.trip-editor-workspace');if(workspace)workspace.inert=true;
+  var batch={updates:new Map(),settings:new Map(),errors:[]},failure=null;
+  CANVA_PUBLISH_BATCH=batch;
+  try{
+    var handlers={saveTripJoyPics:saveTripJoyPics,saveTripReelRoll:saveTripReelRoll,saveTripItinHeader:saveTripItinHeader,saveTripFinalCta:saveTripFinalCta,saveItineraryDay:saveItineraryDay,saveTripReview:saveTripReview,saveGroupTripGallery:saveGroupTripGallery,saveGroupTripHighlights:saveGroupTripHighlights,saveGroupTripSocial:saveGroupTripSocial,saveGroupTripInclusions:saveGroupTripInclusions,saveGroupTripAccom:saveGroupTripAccom,saveGroupTripItinHeader:saveGroupTripItinHeader,saveGtFinalCta:saveGtFinalCta,saveGtItineraryDay:saveGtItineraryDay,saveGtDate:saveGtDate};
+    var calls=[],seen=new Set();document.querySelectorAll('.trip-editor-form button[onclick^="save"]').forEach(function(btn){var code=btn.getAttribute('onclick')||'',match=code.match(/^(\w+)\('([\s\S]*)'\)$/);if(match&&handlers[match[1]]&&!seen.has(code)){seen.add(code);calls.push({run:handlers[match[1]],id:match[2]});}});
+    for(var i=0;i<calls.length;i++)await calls[i].run(calls[i].id);
+    var id=CANVA_CONTEXT.tripId,kind=CANVA_CONTEXT.kind;if(kind==='private')await saveTrip(id);else await saveGroupTripDetails(id);
+    if(batch.errors.length)throw new Error(batch.errors[0]);
+    CANVA_PUBLISH_BATCH=null;
+    await flushCanvaPublish(batch);
+    clearTimeout(CANVA_DRAFT_TIMER);localStorage.removeItem(canvaStorageKey('draft'));
+    CANVA_BASELINE=captureCanvaSnapshot();CANVA_FIELD_VALUES=Object.assign({},CANVA_BASELINE.fields);
+    var saved=CANVA_SAVED_RECORDS.get(canvaRecordKey(kind==='private'?'trips':'group_trips',id));
+    if(kind==='private')TP_EDITOR_SNAPSHOT=saved||TP_EDITOR_SNAPSHOT;else{GT_EDITOR_SNAPSHOT=saved||GT_EDITOR_SNAPSHOT;CANVA_SAVED_RECORDS.forEach(function(row,key){if(JSON.parse(key)[0]==='group_trip_itinerary')GT_DAY_SNAPSHOTS[row.id]=row;});}
+    setCanvaStatus('Published','saved');
+  }catch(error){failure=error;console.error(error);setCanvaStatus('Publish failed — draft kept','error');}
+  finally{CANVA_PUBLISH_BATCH=null;CANVA_PUBLISHING=false;if(workspace&&workspace.isConnected)workspace.inert=false;if(button&&button.isConnected){button.disabled=false;button.textContent='Publish';}}
+  if(failure)toast('Publish failed: '+failure.message+' Your draft is kept for retry.','error',true);else toast('Published successfully','success',true);
 }
 function setTripPreviewMode(mode) {
   var frame = document.getElementById('tripPreviewFrame');
@@ -2209,6 +2288,7 @@ function tripEditorSection(icon, title, content, id) {
     '<div class="trip-editor-section-body">'+content+'</div></section>';
 }
 function renderTripEditorPage(r, itin, revs) {
+  rememberCanvaRecords({trips:r?[r]:[],trip_itinerary:itin,trip_reviews:revs});
   TP_EDITOR_SNAPSHOT = r || {}; // baseline for typography auto-stamp — see saveTrip/saveTripFinalCta/saveTripItinHeader
   document.querySelectorAll('.nav-item').forEach(function(el){ el.classList.remove('active'); });
   document.getElementById('topbarCrumb').textContent = 'Trip Detail Pages (trip-page.html & group-trip.html)';
@@ -2981,6 +3061,7 @@ async function addNewGroupTrip() {
   renderGroupTripEditorPage(null, [], [], settingsMap);
 }
 function renderGroupTripEditorPage(r, itin, dates, settingsMap) {
+  rememberCanvaRecords({group_trips:r?[r]:[],group_trip_itinerary:itin,group_trip_dates:dates});
   dates = dates || [];
   GT_SETTINGS_MAP = settingsMap || {};
   GT_EDITOR_SNAPSHOT = r || {}; // baseline for typography auto-stamp — see saveGroupTripDetails/Social/ItinHeader

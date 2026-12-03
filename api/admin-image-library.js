@@ -189,10 +189,11 @@ export default async function handler(req, res) {
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || 'Could not load website gallery');
-        return (Array.isArray(data) ? data : []).filter((x) => x.name && x.id).map((x) => {
+        return (Array.isArray(data) ? data : []).filter((x) => x.name && x.id && (String(x.metadata?.mimetype || '').startsWith('image/') || /\.(jpe?g|png|webp|gif|avif)$/i.test(x.name))).map((x) => {
           const path = prefix ? `${prefix}/${x.name}` : x.name;
           const url = `${supabaseUrl}/storage/v1/object/public/eureka-images/${path}`;
-          return { id: path, name: x.name, url, thumb: url };
+          const width=Number(x.metadata?.width),height=Number(x.metadata?.height);
+          return { id: path, name: x.name, url, thumb: url, ratio:width>0&&height>0?width/height:undefined };
         });
       }));
       return send(res, 200, { items: lists.flat() });
