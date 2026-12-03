@@ -1258,7 +1258,10 @@ function toast(msg, type, skipPreviewReload) {
   t.textContent = (type === 'success' ? '✓  ' : type === 'error' ? '✕  ' : 'ℹ  ') + msg;
   t.className = 'toast show ' + (type || '');
   setTimeout(function() { t.className = 'toast'; }, 3000);
-  if (type === 'success' && !skipPreviewReload && document.getElementById('tripPreviewFrame')) setTimeout(reloadTripPreview, 650);
+  if (type === 'success' && !skipPreviewReload && !CANVA_PUBLISHING && document.getElementById('tripPreviewFrame')) {
+    clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);
+    CANVA_PREVIEW_RELOAD_TIMER=setTimeout(function(){if(!CANVA_PUBLISHING)reloadTripPreview();},650);
+  }
 }
 var lastActiveSubTab = null;
 function switchSubTab(el, paneId) {
@@ -1323,12 +1326,30 @@ function mountTripEditorPreview(kind, tripId) {
   form.insertBefore(phaseNote, form.firstChild);
   initCanvaDraftHistory(form, kind, tripId); initCanvaSectionOrdering(form); enableCanvaImageSources(form);
   var previewFrame = document.getElementById('tripPreviewFrame');
-  previewFrame.addEventListener('load', function(){ enableCanvaInlineEditing(kind); syncAllCanvaDraftFields(kind); enableCanvaPreviewImages(kind); applyCanvaImageStyles(); });
+  watchCanvaPreviewReady(previewFrame,kind);
   form.addEventListener('input', function(e){ scheduleTripPreviewSync(e.target, kind); });
   form.addEventListener('change', function(e){ scheduleTripPreviewSync(e.target, kind); });
 }
 var CANVA_UNDO_STACK = [], CANVA_REDO_STACK = [], CANVA_FIELD_VALUES = {}, CANVA_HISTORY_LOCK = false;
 var CANVA_CONTEXT=null,CANVA_BASELINE=null,CANVA_DRAFT_TIMER=null,CANVA_SELECTED_IMAGE=null,CANVA_IMAGE_STYLES={desktop:{},mobile:{}},CANVA_PREVIEW_MODE='desktop',CANVA_INLINE_EDIT=null;
+var CANVA_PUBLISHING=false,CANVA_PREVIEW_RELOAD_TIMER=null;
+function watchCanvaPreviewReady(frame,kind){
+  var readyDoc=null;
+  function initialize(){
+    if(!frame.isConnected){clearInterval(timer);return;}
+    var doc;try{doc=frame.contentDocument;}catch(_){return;}
+    // Window load waits for every photo and third-party resource. Bind as soon
+    // as the page DOM and crop runtime are ready, including after publication.
+    if(!doc||doc===readyDoc||doc.readyState==='loading'||!doc.body||!doc.defaultView.EurekaImageFraming)return;
+    if(!doc.getElementById(kind==='group'?'gtTitleEl':'heroTitleEl'))return;
+    try{
+      enableCanvaInlineEditing(kind);syncAllCanvaDraftFields(kind);enableCanvaPreviewImages(kind);applyCanvaImageStyles();
+      readyDoc=doc;
+    }catch(error){console.error('Trip preview initialization failed',error);}
+  }
+  frame.addEventListener('load',initialize);
+  var timer=setInterval(initialize,250);initialize();
+}
 function toggleCanvaEditorPanel() {
   var workspace=document.querySelector('.trip-editor-workspace'); if(!workspace)return;
   var hidden=workspace.classList.toggle('editor-hidden'), btn=document.getElementById('canvaPanelToggle');
@@ -1720,10 +1741,11 @@ function bindCanvaCropGesture(node){
 }
 function validateCanvaDraft(){var errors=[],name=document.getElementById(CANVA_CONTEXT.kind==='private'?'tp_name':'gt_title');if(!name||!name.value.trim())errors.push('Trip title is required.');document.querySelectorAll('.trip-editor-form [data-image-field="1"] input[type="text"]').forEach(function(x){if(x.value&&!/^(https?:\/\/|data:image\/)/i.test(x.value))errors.push('Invalid image URL in '+(x.id||'an image field')+'.');});return errors;}
 async function canvaReviewPublish(){
+  if(CANVA_PUBLISHING)return;
   var errors=validateCanvaDraft(),box=document.getElementById('canvaValidation');if(errors.length){box.innerHTML='<strong>Fix before publishing</strong>'+errors.map(function(x){return '• '+esc(x);}).join('<br>');box.classList.add('open');setCanvaStatus('Needs review','error');return;}box.classList.remove('open');
-  if(!confirm('Publish this draft to the website now? A local version will be saved first.'))return;saveCanvaVersion();setCanvaStatus('Publishing…','');
+  if(!confirm('Publish this draft to the website now? A local version will be saved first.'))return;saveCanvaVersion();setCanvaStatus('Publishing…','');CANVA_PUBLISHING=true;clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);
   var mainName=CANVA_CONTEXT.kind==='private'?'saveTrip':'saveGroupTripDetails',calls=[];document.querySelectorAll('.trip-editor-form button[onclick^="save"]').forEach(function(btn){var code=btn.getAttribute('onclick')||'';if(code.indexOf(mainName+'(')!==0&&calls.indexOf(code)<0)calls.push(code);});
-  try{for(var i=0;i<calls.length;i++){var result=eval(calls[i]);if(result&&result.then)await result;}var id=CANVA_CONTEXT.tripId;if(CANVA_CONTEXT.kind==='private')await saveTrip(id);else await saveGroupTripDetails(id);localStorage.removeItem(canvaStorageKey('draft'));setCanvaStatus('Published','saved');}catch(e){console.error(e);setCanvaStatus('Publish failed','error');toast('Publish failed — no local draft was lost.','error');}
+  try{for(var i=0;i<calls.length;i++){var result=eval(calls[i]);if(result&&result.then)await result;}var id=CANVA_CONTEXT.tripId,kind=CANVA_CONTEXT.kind;if(kind==='private')await saveTrip(id);else await saveGroupTripDetails(id);localStorage.removeItem(canvaStorageKey('draft'));if(kind==='private')await editTrip(id);else await editGroupTrip(id);setCanvaStatus('Published','saved');}catch(e){console.error(e);setCanvaStatus('Publish failed','error');toast('Publish failed — no local draft was lost.','error');}finally{CANVA_PUBLISHING=false;}
 }
 function setTripPreviewMode(mode) {
   var frame = document.getElementById('tripPreviewFrame');
@@ -1738,7 +1760,7 @@ function reloadTripPreview() {
 }
 var TRIP_PREVIEW_SYNC_TIMER = null;
 function scheduleTripPreviewSync(target, kind) {
-  if (!target) return;
+  if (!target || target.type==='file') return;
   if (target.closest && target.closest('[data-image-field="1"]')) { syncTripPreviewInput(target, kind); return; }
   clearTimeout(TRIP_PREVIEW_SYNC_TIMER);
   TRIP_PREVIEW_SYNC_TIMER = setTimeout(function(){ syncTripPreviewInput(target, kind); }, 160);
@@ -1773,7 +1795,7 @@ function syncGroupDatePreviewInput(doc,input,id,value){
   if(more){var vals=more.querySelectorAll('.dm-left .dm-val');if(id==='gtdate_startloc_'+suffix&&vals[0])vals[0].textContent=value;else if(id==='gtdate_endloc_'+suffix&&vals[1])vals[1].textContent=value;else if(id==='gtdate_flight_'+suffix&&more.querySelector('.dm-flight p'))more.querySelector('.dm-flight p').textContent=value;else if(id==='gtdate_deph_'+suffix&&more.querySelector('.dm-right-h'))more.querySelector('.dm-right-h').innerHTML=value;else if(id==='gtdate_deps_'+suffix&&more.querySelector('.dm-right-sub'))more.querySelector('.dm-right-sub').innerHTML=value;var tierPrefix='tier_'+suffix+'_',tier=id.indexOf(tierPrefix)===0?id.slice(tierPrefix.length).match(/^(\d+)_(label|price)$/):null;if(tier){var tierRow=more.querySelectorAll('.dm-price-row')[Number(tier[1])];if(tierRow)tierRow.children[tier[2]==='label'?0:1].innerHTML=value;}}
 }
 function syncTripPreviewInput(input, kind) {
-  var frame=document.getElementById('tripPreviewFrame'); if(!frame||!input.id)return;
+  var frame=document.getElementById('tripPreviewFrame'); if(!frame||!input.id||input.type==='file')return;
   var win,doc; try{win=frame.contentWindow;doc=frame.contentDocument;}catch(e){return;} if(!doc)return;
   var id=input.id, value=input.classList&&input.classList.contains('rich-editor')&&window.TypographyEngine?TypographyEngine.valueOf(input.getAttribute('data-richid')||id):(input.value!=null?input.value:input.textContent||'');
   // The preview is the source while a person is typing directly in it. Do
@@ -2440,7 +2462,7 @@ async function saveTrip(oldId) {
     stampSharedTypography('tp_detail_desc', data.overview, TP_EDITOR_SNAPSHOT.overview);
     stampSharedTypography('tp_accom_text', data.accommodation_text, TP_EDITOR_SNAPSHOT.accommodation_text);
     toast('Trip saved!', 'success');
-    editingId = id; editTrip(id);
+    editingId = id; if(!CANVA_PUBLISHING)await editTrip(id);
   } catch(e) { toast('Error saving trip', 'error'); console.error(e); }
 }
 async function saveTripJoyPics(id) {
@@ -3421,7 +3443,7 @@ async function saveGroupTripDetails(oldId) {
     stampSharedTypography('gt_age', data.age_label, GT_EDITOR_SNAPSHOT.age_label);
     stampSharedTypography('gt_btn1', data.btn1_text, GT_EDITOR_SNAPSHOT.btn1_text);
     stampSharedTypography('gt_btn2', data.btn2_text, GT_EDITOR_SNAPSHOT.btn2_text);
-    toast('Group trip saved!', 'success'); editingId = id; editGroupTrip(id); loadGroupTrips();
+    toast('Group trip saved!', 'success'); editingId = id;if(!CANVA_PUBLISHING){await editGroupTrip(id);loadGroupTrips();}
   } catch(e) { toast('Error saving group trip: ' + (e.message || 'unknown error') + ' — if this mentions a missing column (like detail_route), that column needs to be added to the group_trips table in Supabase.', 'error'); console.error(e); }
 }
 async function saveGroupTripGallery(id) {
@@ -6126,7 +6148,7 @@ function toggleWebsiteAdminSidebar(button) {
   button.title = label;
 }
 </script>
-<script src="/image-framing.js" defer></script>
+<script src="/image-framing.js?v=20261203-2" defer></script>
 <script src="/stock-photo-credits.js" defer></script>
 </body>
 </html>
