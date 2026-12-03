@@ -1676,6 +1676,8 @@ function updateCanvaCropControls(){
   var doc=item.node.ownerDocument,menu=doc.querySelector('.canva-image-crop-tools');if(!menu)return;
   var s=getCanvaImageStyle(item.inputId),range=menu.querySelector('input[type="range"]'),output=menu.querySelector('output');
   if(range)range.value=Math.round(s.zoom*100);if(output)output.textContent=Math.round(s.zoom*100)+'%';
+  var position=menu.querySelector('select');
+  if(position)position.value=s.x===50&&[0,50,100].includes(s.y)?String(s.y):'custom';
   var rect=(item.node.closest('.eureka-image-frame')||item.node).getBoundingClientRect(),win=doc.defaultView;
   menu.style.left=Math.max(8,Math.min(rect.left,win.innerWidth-310))+'px';
   menu.style.top=Math.max(8,Math.min(rect.bottom+8,win.innerHeight-menu.offsetHeight-8))+'px';
@@ -1684,7 +1686,8 @@ function showCanvaCropControls(item){
   var doc=item.node.ownerDocument;doc.querySelectorAll('.canva-image-crop-tools,.canva-crop-zoom-handle').forEach(function(el){el.remove();});
   var menu=doc.createElement('div');menu.className='canva-image-crop-tools';menu.setAttribute('role','group');menu.setAttribute('aria-label','Photo crop controls');
   menu.style.cssText='position:fixed;z-index:2147483646;background:#fff;color:#006b67;border:1px solid #008780;border-radius:10px;padding:10px;width:294px;box-sizing:border-box;box-shadow:0 3px 16px #0003;font:13px/1.4 system-ui;';
-  menu.innerHTML='<div style="display:flex;align-items:center;gap:8px"><label for="canvaCropZoom">Zoom</label><input id="canvaCropZoom" aria-label="Photo zoom" type="range" min="100" max="400" step="1" style="flex:1;min-width:0;accent-color:#008780"><output></output><button type="button" aria-label="Reset photo crop">Reset</button></div><div style="margin-top:6px">Drag photo to reposition · drag corner to zoom</div>';
+  menu.innerHTML='<div style="display:flex;align-items:center;gap:8px"><label for="canvaCropZoom">Zoom</label><input id="canvaCropZoom" aria-label="Photo zoom" type="range" min="100" max="400" step="1" style="flex:1;min-width:0;accent-color:#008780"><output></output><button type="button" aria-label="Reset photo crop">Reset</button></div><div style="display:flex;align-items:center;gap:8px;margin-top:8px"><label for="canvaCropPosition">Position</label><select id="canvaCropPosition" aria-label="Photo position" style="flex:1;min-width:0;border:1px solid #b8d8d5;border-radius:6px;padding:6px;background:white;color:#006b67;font:inherit"><option value="50">Center center</option><option value="0">Center top</option><option value="100">Center bottom</option><option value="custom" disabled>Custom position</option></select></div><div style="margin-top:6px">Drag photo to reposition · drag corner to zoom</div>';
+  menu.querySelector('select').addEventListener('change',function(e){var s=getCanvaImageStyle(item.inputId);s.x=50;s.y=Number(e.target.value);applyCanvaImageStyle(item.node,s);commitCanvaImageCrop();});
   menu.querySelector('input').addEventListener('input',function(e){var s=getCanvaImageStyle(item.inputId);s.zoom=Number(e.target.value)/100;applyCanvaImageStyle(item.node,s);});
   menu.querySelector('input').addEventListener('change',commitCanvaImageCrop);
   menu.querySelector('button').addEventListener('click',canvaResetImageStyle);doc.body.appendChild(menu);
