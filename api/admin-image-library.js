@@ -251,9 +251,13 @@ export default async function handler(req, res) {
     if (mode === 'stock_import') {
       const url = new URL(String(body.url || ''));
       if (url.origin === 'https://images.unsplash.com') {
-        const photo = readPhoto(url.hash.replace(/^#eureka-photo=/, ''));
+        const fragments = new URLSearchParams(url.hash.slice(1));
+        const photo = readPhoto(fragments.get('eureka-photo'));
         if (!photo.selected) throw new Error('Choose this Unsplash photo again before saving');
-        return send(res, 200, { url: creditedUrl(photo.url, signPhoto(photo)) });
+        const result = new URL(creditedUrl(photo.url, signPhoto(photo)));
+        const crop = fragments.get('eureka-crop');
+        if(crop){const params=new URLSearchParams(result.hash.slice(1));params.set('eureka-crop',crop);result.hash=params.toString();}
+        return send(res, 200, { url: result.href });
       }
       const hosts = ['cdn.pixabay.com','images.pexels.com','upload.wikimedia.org'];
       if (url.protocol !== 'https:' || url.port || url.username || url.password || !hosts.includes(url.hostname)) {

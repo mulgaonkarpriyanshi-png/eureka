@@ -45,7 +45,7 @@
         if(entry)entry.badge.remove();
         entry = {value:value,badge:makeCredit(photo)}; credits.set(node,entry);
       }
-      var rect = node.getBoundingClientRect(), badge = entry.badge;
+      var rect = (node.closest('.eureka-image-frame')||node).getBoundingClientRect(), badge = entry.badge;
       var visible = rect.width >= 100 && rect.height >= 60 && getComputedStyle(node).visibility !== 'hidden' && node.getClientRects().length;
       badge.style.display = visible ? 'block' : 'none';
       if(visible){
