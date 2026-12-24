@@ -1260,7 +1260,9 @@ async function loadDestinationsPageData() {
         id: t.id, name: t.title, route: t.route || '', dur: t.duration_label || '', price: t.price || 0,
         dates: cardDates.get(t.id) || [], tags: t.tags || [], hot: t.hot, trending: t.trending,
         img: t.card_image_url || gallery[0] || '', gallery: gallery, location: t.card_location || '',
-        page: 'group-trip.html?trip=' + encodeURIComponent(t.id)
+        page: ['achhe', 'bali', 'bali-and-gili-experience'].includes(String(t.id).toLowerCase())
+          ? 'bali-and-gili-experience'
+          : 'group-trip.html?trip=' + encodeURIComponent(t.id)
       };
     });
     renderDestGrid();

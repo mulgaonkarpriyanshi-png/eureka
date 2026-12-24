@@ -21,6 +21,17 @@ function timingSafeEqual(a, b) {
 }
 
 export default function middleware(request) {
+  const url = new URL(request.url);
+  if (url.pathname === '/group-trip.html') {
+    const trip = url.searchParams.get('trip')?.toLowerCase();
+    if (!url.searchParams.has('adminPreview') && ['achhe', 'bali', 'bali-and-gili-experience'].includes(trip)) {
+      url.pathname = '/bali-and-gili-experience';
+      url.searchParams.delete('trip');
+      return Response.redirect(url, 308);
+    }
+    return new Response(null, { headers: { 'x-middleware-next': '1' } });
+  }
+
   const adminUser = process.env.ADMIN_USER || '';
   const adminPassword = process.env.ADMIN_PASSWORD || '';
   if (!adminUser || !adminPassword) return deny();
@@ -55,5 +66,5 @@ export default function middleware(request) {
 }
 
 export const config = {
-  matcher: ['/admin.html', '/api/admin-image-library']
+  matcher: ['/admin.html', '/api/admin-image-library', '/group-trip.html']
 };
