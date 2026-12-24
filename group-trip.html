@@ -2893,6 +2893,12 @@ async function loadGroupTripFromSupabase() {
   var requestedRoute = getRequestedGroupTripRoute(params);
   var slug = requestedRoute ? requestedRoute.dbId : params.get('trip');
   applyGroupTripMeta(requestedRoute, null);
+  var tripRequest = (async function() {
+    var rows = slug ? await sbGet('group_trips', 'id=eq.' + encodeURIComponent(slug) + '&limit=1') : [];
+    if (!rows.length) rows = await sbGet('group_trips', 'active=eq.true&order=sort_order.asc&limit=1');
+    return rows[0] || null;
+  })();
+  var reviewsRequest = sbGet('reviews', 'page_scope=eq.group-trip&active=eq.true&order=sort_order.asc');
 
   /* ── SITE-WIDE SETTINGS (fetched early so date cards can use them, e.g. Cancellation Policy) ── */
   var settingsRows = await sbGet('settings', '');
@@ -2907,7 +2913,7 @@ async function loadGroupTripFromSupabase() {
   window.GT_ICON_FLIGHT = settingsMap.gt_icon_flight || '';
   
   CURRENT_SETTINGS = settingsMap;
-  await loadTypographyStylesFrontend();
+  var typographyReady = loadTypographyStylesFrontend();
   applyPaymentLogos();
   applyTrustBadges();
 
@@ -2931,17 +2937,12 @@ async function loadGroupTripFromSupabase() {
   setText('gtPanelExclusions', settingsMap.gt_panel_label_exclusions);
   setText('gtPanelMap', settingsMap.gt_panel_label_map);
 
-  var trip = null;
-  if (slug) {
-    var rows = await sbGet('group_trips', 'id=eq.' + encodeURIComponent(slug) + '&limit=1');
-    if (rows.length) trip = rows[0];
-  }
-  if (!trip) {
-    var rows2 = await sbGet('group_trips', 'active=eq.true&order=sort_order.asc&limit=1');
-    if (rows2.length) trip = rows2[0];
-  }
+  var trip = await tripRequest;
 
   if (trip) {
+    var tripId = encodeURIComponent(trip.id);
+    var itineraryRequest = sbGet('group_trip_itinerary', 'group_trip_id=eq.' + tripId + '&order=day_number.asc');
+    var datesRequest = sbGet('group_trip_dates', 'group_trip_id=eq.' + tripId + '&order=sort_order.asc');
     CURRENT_TRIP = trip;
     window.eurekaTrack && window.eurekaTrack.viewTrip(trip);
     applyGroupTripMeta(requestedRoute || getPublicTripRouteByDbId(trip.id), trip);
@@ -3053,13 +3054,13 @@ async function loadGroupTripFromSupabase() {
     /* ── ITINERARY ── */
     setText('gtItinTitleEl', trip.itinerary_heading);
     setText('gtItinSubEl', trip.itinerary_subtext);
-    var itinRows = await sbGet('group_trip_itinerary', 'group_trip_id=eq.' + encodeURIComponent(trip.id) + '&order=day_number.asc');
+    var itinRows = await itineraryRequest;
     if (itinRows.length) {
       document.getElementById('gtDaysContainer').innerHTML = itinRows.map(buildDayCard).join('');
     }
 
     /* ── AVAILABLE START DATES ── */
-    var dateRows = await sbGet('group_trip_dates', 'group_trip_id=eq.' + encodeURIComponent(trip.id) + '&order=sort_order.asc');
+    var dateRows = await datesRequest;
     var visibleDates = params.get('adminPreview') === '1' ? dateRows : filterUpcomingGroupDepartures(dateRows);
     document.getElementById('gtDatesContainer').innerHTML = visibleDates.length
       ? visibleDates.sort(sortGroupTripDatesByCalendar).map(buildDateCard).join('')
@@ -3086,7 +3087,8 @@ async function loadGroupTripFromSupabase() {
   }
 
   /* ── REVIEWS (shared, page_scope = group-trip) ── */
-  var revRows = await sbGet('reviews', 'page_scope=eq.group-trip&active=eq.true&order=sort_order.asc');
+  await typographyReady;
+  var revRows = await reviewsRequest;
   if (revRows.length) {
     GT_REVIEWS = revRows.map(function(r) {
       return { name: r.name, init: r.initials, color: r.color, ago: r.ago_label, stars: r.stars, verified: r.verified, q: r.quote, photo: r.photo_url };

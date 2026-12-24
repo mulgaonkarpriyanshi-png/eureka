@@ -433,6 +433,18 @@ async function uploadImage(file, targetInputId, previewId, progressId, statusId)
   if (!file) return;
   if (!file.type.startsWith('image/')) { toast('Please select an image file', 'error'); return; }
   if (file.size > 5 * 1024 * 1024) { toast('Image must be under 5MB', 'error'); return; }
+  var draftInput = document.getElementById(targetInputId);
+  if (draftInput && isBackgroundImageField(draftInput) && /^image\/(jpeg|png|webp)$/i.test(file.type)) {
+    var previousValue = draftInput.value;
+    var reader = new FileReader();
+    reader.onload = function() {
+      if (!draftInput.isConnected || draftInput.value !== previousValue) return;
+      registerDraftImage(draftInput, 'computer', '', reader.result, '', file);
+    };
+    reader.onerror = function() { toast('Could not read the image file.', 'error', true); };
+    reader.readAsDataURL(file);
+    return;
+  }
   var prog = document.getElementById(progressId);
   var status = document.getElementById(statusId);
   if (prog) { prog.style.display = 'block'; prog.querySelector('.upload-progress-bar').style.width = '30%'; }
@@ -476,7 +488,7 @@ function imageField(label, inputId, previewId, currentUrl, hint) {
     '</div>' +
     '<div class="upload-or">or paste URL</div>' +
     '<input type="text" id="' + inputId + '" value="' + esc(currentUrl||'') + '" placeholder="https://..." oninput="previewImg(this,\'' + previewId + '\')">' +
-    '<img id="' + previewId + '" class="img-preview-lg" ' + (currentUrl ? 'src="' + esc(currentUrl) + '" style="display:block"' : '') + ' onerror="this.style.display=\'none\'">' +
+    '<img id="' + previewId + '" class="img-preview-lg" loading="lazy" decoding="async" ' + (currentUrl ? 'src="' + esc(currentUrl) + '" style="display:block"' : '') + ' onerror="this.style.display=\'none\'">' +
   '</div>';
 }
 function previewImg(input, previewId) {
@@ -489,12 +501,56 @@ var IMAGE_LIBRARY_ENDPOINT = '/api/admin-image-library';
 var WEBSITE_GALLERY_CACHE={items:null,expires:0,pending:null};
 var DRAFT_IMAGE_IMPORTS = {};
 
-function registerDraftImage(input, source, id, previewUrl, sourceUrl) {
+function isBackgroundImageField(input) {
+  return input.id === 'rv_photo' || Boolean(input.closest('.trip-editor-form'));
+}
+
+function registerDraftImage(input, source, id, previewUrl, sourceUrl, file) {
   if (!input || !previewUrl) return;
-  DRAFT_IMAGE_IMPORTS[previewUrl] = { source:source, id:id||'', url:sourceUrl||'' };
+  var draft = DRAFT_IMAGE_IMPORTS[previewUrl];
+  if (!draft) draft = DRAFT_IMAGE_IMPORTS[previewUrl] = { source:source, id:id||'', url:sourceUrl||'', file:file };
   input.dataset.draftImageUrl = previewUrl;
   input.value = previewUrl;
   input.dispatchEvent(new Event('input', { bubbles:true }));
+  if (!isBackgroundImageField(input)) return;
+  var status = document.getElementById(input.id + '_status');
+  if (status) { status.style.display = 'block'; status.textContent = 'Preparing photo…'; }
+  prepareDraftImage(previewUrl, draft).then(function() {
+    if (status && input.value === previewUrl) status.textContent = 'Photo ready to publish';
+  }, function() {
+    if (status && input.value === previewUrl) status.textContent = 'Photo preparation failed. Publish will retry.';
+  });
+}
+
+var DRAFT_IMAGE_QUEUE = [], DRAFT_IMAGE_ACTIVE = 0;
+function runDraftImageQueue() {
+  while (DRAFT_IMAGE_ACTIVE < 3 && DRAFT_IMAGE_QUEUE.length) {
+    DRAFT_IMAGE_ACTIVE++;
+    DRAFT_IMAGE_QUEUE.shift()().finally(function() {
+      DRAFT_IMAGE_ACTIVE--;
+      runDraftImageQueue();
+    });
+  }
+}
+function prepareDraftImage(value, draft) {
+  if (draft.persistedUrl) return Promise.resolve(draft.persistedUrl);
+  if (!draft.pending) {
+    draft.pending = new Promise(function(resolve, reject) {
+      DRAFT_IMAGE_QUEUE.push(async function() {
+        try {
+          var url = draft.source === 'computer'
+            ? await storeAdminImage(draft.file || await (await fetch(value.split('#')[0])).blob())
+            : (await imageLibraryRequest({mode:draft.source+'_import',id:draft.id,url:draft.url})).url;
+          if (!url) throw new Error('The photo could not be stored.');
+          draft.persistedUrl = url;
+          delete draft.file;
+          resolve(url);
+        } catch (error) { reject(error); }
+      });
+      runDraftImageQueue();
+    }).finally(function() { draft.pending = null; });
+  }
+  return draft.pending;
 }
 
 async function prepareStockSelection(item) {
@@ -517,13 +573,8 @@ async function materializeDraftImages(value) {
         draft = DRAFT_IMAGE_IMPORTS[node] = {source:'computer'};
       }
       if (!draft) return node;
-      if (draft.persistedUrl) return window.EurekaImageFraming?EurekaImageFraming.copy(draft.persistedUrl,node):draft.persistedUrl;
       if (!imported[node]) {
-        if(!draft.pending)draft.pending=(async function(){
-          var url=draft.source==='computer'?await storeAdminImage(await (await fetch(node.split('#')[0])).blob()):(await imageLibraryRequest({mode:draft.source+'_import',id:draft.id,url:draft.url})).url;
-          draft.persistedUrl=url;return url;
-        })().finally(function(){draft.pending=null;});
-        var savedUrl = await draft.pending;
+        var savedUrl = await prepareDraftImage(node, draft);
         if(window.EurekaImageFraming)savedUrl=EurekaImageFraming.copy(savedUrl,node);
         imported[node] = savedUrl;
         draft.persistedUrl = savedUrl;
@@ -539,9 +590,10 @@ async function materializeDraftImages(value) {
     }
     if (Array.isArray(node)) return Promise.all(node.map(walk));
     if (node && typeof node === 'object') {
-      var out = {};
-      for (var key in node) if (Object.prototype.hasOwnProperty.call(node,key)) out[key]=await walk(node[key]);
-      return out;
+      var entries = await Promise.all(Object.entries(node).map(async function(entry) {
+        return [entry[0], await walk(entry[1])];
+      }));
+      return Object.fromEntries(entries);
     }
     return node;
   }
@@ -1385,13 +1437,22 @@ function queueCanvaPublishUpdate(table,id,data,idCol){
   return [];
 }
 async function flushCanvaPublish(batch){
-  var jobs=Array.from(batch.updates.values()).map(function(entry){return async function(){var result=await sbUpdate(entry.table,entry.id,entry.data,entry.idCol);entry.saved=result&&result[0];};});
-  var settings=Array.from(batch.settings.values());if(settings.length)jobs.push(function(){return sbUpsert('settings',settings,'key');});
+  var jobs=Array.from(batch.updates.entries()).map(function(pair){
+    var key=pair[0],entry=pair[1];
+    return async function(){
+      var result=await sbUpdate(entry.table,entry.id,entry.data,entry.idCol);
+      if(!result || !result[0])throw new Error('A record could not be updated. Reload the editor before retrying.');
+      CANVA_SAVED_RECORDS.set(key,Object.assign({},CANVA_SAVED_RECORDS.get(key)||{},result[0]));
+    };
+  });
+  var settings=Array.from(batch.settings.values());
+  if(settings.length)jobs.push(async function(){
+    await sbUpsert('settings',settings,'key');
+    settings.forEach(function(row){CURRENT_ADMIN_SETTINGS[row.key]=row.value;});
+  });
   var next=0,errors=[];
   await Promise.all(Array.from({length:Math.min(4,jobs.length)},async function(){while(next<jobs.length){var job=jobs[next++];try{await job();}catch(error){errors.push(error);}}}));
   if(errors.length)throw new Error(errors[0].message||'Some changes could not be published. Please retry.');
-  batch.updates.forEach(function(entry,key){CANVA_SAVED_RECORDS.set(key,Object.assign({},CANVA_SAVED_RECORDS.get(key)||{},entry.saved||entry.data));});
-  settings.forEach(function(row){CURRENT_ADMIN_SETTINGS[row.key]=row.value;});
   return jobs.length;
 }
 function watchCanvaPreviewReady(frame,kind){
@@ -1627,7 +1688,7 @@ async function dropCanvaPreviewImage(event, node) {
       throw new Error('Drop an image file or an HTTPS image link.');
     }
     if(stock)registerDraftImage(input,'stock',stock.id,url,stock.url);
-    else if (file) registerDraftImage(input,'computer','',url,'');
+    else if (file) registerDraftImage(input,'computer','',url,'',file);
     else {
       if (DRAFT_IMAGE_IMPORTS[url]) input.dataset.draftImageUrl=url;
       else delete input.dataset.draftImageUrl;
@@ -1804,12 +1865,15 @@ function validateCanvaDraft(){var errors=[],name=document.getElementById(CANVA_C
 async function canvaReviewPublish(){
   if(CANVA_PUBLISHING)return;
   var errors=validateCanvaDraft(),box=document.getElementById('canvaValidation');if(errors.length){box.innerHTML='<strong>Fix before publishing</strong>'+errors.map(function(x){return '• '+esc(x);}).join('<br>');box.classList.add('open');setCanvaStatus('Needs review','error');return;}box.classList.remove('open');
-  saveCanvaVersion();setCanvaStatus('Publishing…','');CANVA_PUBLISHING=true;clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);clearTimeout(CANVA_DRAFT_TIMER);
+  setCanvaStatus('Publishing…','');CANVA_PUBLISHING=true;clearTimeout(CANVA_PREVIEW_RELOAD_TIMER);clearTimeout(CANVA_DRAFT_TIMER);
   var button=document.querySelector('.canva-publish-btn');if(button){button.disabled=true;button.textContent='Publishing…';}
   var workspace=document.querySelector('.trip-editor-workspace');if(workspace)workspace.inert=true;
   var batch={updates:new Map(),settings:new Map(),errors:[]},failure=null;
   CANVA_PUBLISH_BATCH=batch;
   try{
+    // A full browser draft store must not block publishing the open draft.
+    try{saveCanvaVersion();}catch(error){if(error.name!=='QuotaExceededError')throw error;}
+    setCanvaStatus('Publishing…','');
     var handlers={saveTripJoyPics:saveTripJoyPics,saveTripReelRoll:saveTripReelRoll,saveTripItinHeader:saveTripItinHeader,saveTripFinalCta:saveTripFinalCta,saveItineraryDay:saveItineraryDay,saveTripReview:saveTripReview,saveGroupTripGallery:saveGroupTripGallery,saveGroupTripHighlights:saveGroupTripHighlights,saveGroupTripSocial:saveGroupTripSocial,saveGroupTripInclusions:saveGroupTripInclusions,saveGroupTripAccom:saveGroupTripAccom,saveGroupTripItinHeader:saveGroupTripItinHeader,saveGtFinalCta:saveGtFinalCta,saveGtItineraryDay:saveGtItineraryDay,saveGtDate:saveGtDate};
     var calls=[],seen=new Set();document.querySelectorAll('.trip-editor-form button[onclick^="save"]').forEach(function(btn){var code=btn.getAttribute('onclick')||'',match=code.match(/^(\w+)\('([\s\S]*)'\)$/);if(match&&handlers[match[1]]&&!seen.has(code)){seen.add(code);calls.push({run:handlers[match[1]],id:match[2]});}});
     for(var i=0;i<calls.length;i++)await calls[i].run(calls[i].id);
@@ -2276,20 +2340,20 @@ async function loadTrips() {
   document.getElementById('mainContent').innerHTML = html;
 }
 async function editTrip(id) {
-  var rows = await sbFetch('trips', 'id=eq.' + id);
-  var r = rows[0];
   editingId = id;
-  await ensureTypographyStylesLoaded();
   var results = await Promise.all([
+    sbFetch('trips', 'id=eq.' + id),
     sbFetch('trip_itinerary', 'trip_id=eq.' + id + '&order=sort_order'),
     sbFetch('trip_reviews', 'trip_id=eq.' + id + '&order=sort_order'),
-    sbFetch('settings', '')
+    sbFetch('settings', ''),
+    ensureTypographyStylesLoaded()
   ]);
+  if (editingId !== id) return;
   var settingsMap = {};
-  (Array.isArray(results[2]) ? results[2] : []).forEach(function(row){ settingsMap[row.key] = row.value; });
+  (Array.isArray(results[3]) ? results[3] : []).forEach(function(row){ settingsMap[row.key] = row.value; });
   TP_SETTINGS_MAP = settingsMap;
   CURRENT_ADMIN_SETTINGS = settingsMap;
-  renderTripEditorPage(r, Array.isArray(results[0])?results[0]:[], Array.isArray(results[1])?results[1]:[]);
+  renderTripEditorPage(results[0][0], Array.isArray(results[1])?results[1]:[], Array.isArray(results[2])?results[2]:[]);
 }
 function tripEditorSection(icon, title, content, id) {
   return '<section class="trip-editor-section"' + (id ? ' id="'+id+'"' : '') + '>' +
@@ -2935,19 +2999,19 @@ async function loadGroupTrips() {
   document.getElementById('mainContent').innerHTML = html;
 }
 async function editGroupTrip(id) {
-  var rows = await sbFetch('group_trips', 'id=eq.' + id);
-  var r = rows[0];
   editingId = id;
-  await ensureTypographyStylesLoaded();
   var results = await Promise.all([
+    sbFetch('group_trips', 'id=eq.' + id),
     sbFetch('group_trip_itinerary', 'group_trip_id=eq.' + id + '&order=day_number.asc'),
     sbFetch('group_trip_dates', 'group_trip_id=eq.' + id),
-    sbFetch('settings', '')
+    sbFetch('settings', ''),
+    ensureTypographyStylesLoaded()
   ]);
+  if (editingId !== id) return;
   var settingsMap = {};
-  (Array.isArray(results[2]) ? results[2] : []).forEach(function(row){ settingsMap[row.key] = row.value; });
+  (Array.isArray(results[3]) ? results[3] : []).forEach(function(row){ settingsMap[row.key] = row.value; });
   CURRENT_ADMIN_SETTINGS = settingsMap;
-  renderGroupTripEditorPage(r, Array.isArray(results[0])?results[0]:[], Array.isArray(results[1])?results[1]:[], settingsMap);
+  renderGroupTripEditorPage(results[0][0], Array.isArray(results[1])?results[1]:[], Array.isArray(results[2])?results[2]:[], settingsMap);
 }
 var gtHighlightCounter = 0;
 var gtCardGalleryCounter = 0;

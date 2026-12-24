@@ -2127,33 +2127,41 @@ async function loadTripFromSupabase() {
   }
 
   /* ── SITE-WIDE SETTINGS (logo + typography styles) ── */
+  var tripLookup = (async function() {
+    var encodedSlug = encodeURIComponent(slug);
+    var rows = await sbGet('trips', 'page_slug=eq.' + encodedSlug + '&limit=1');
+    if (!rows.length) rows = await sbGet('trips', 'id=eq.' + encodedSlug + '&limit=1');
+    return rows[0] || null;
+  })();
   var siteSettingsRows = await sbGet('settings', '');
   CURRENT_SETTINGS = {};
   siteSettingsRows.forEach(function(r) { CURRENT_SETTINGS[r.key] = r.value; });
   applyCustomTourCardTypography(CURRENT_SETTINGS);
   
-  await loadTypographyStylesFrontend();
+  var typographyReady = loadTypographyStylesFrontend();
   applyPaymentLogos();
   applyTrustBadges();
 
-  var trip = null;
-  if (slug) {
-    var rows = await sbGet('trips', 'page_slug=eq.' + encodeURIComponent(slug) + '&limit=1');
-    if (!rows.length) rows = await sbGet('trips', 'id=eq.' + encodeURIComponent(slug) + '&limit=1');
-    if (rows.length) trip = rows[0];
-  }
-
+  var trip = await tripLookup;
+  var itineraryRequest, reviewsRequest;
+  var isMalaysiaSample = trip && trip.id === 'highlightsofmalaysia';
   if (trip) {
-    /* ── TRIP HERO ── */
-    var isMalaysiaSample = trip.id === 'highlightsofmalaysia';
-    var title = isMalaysiaSample && trip.name === 'Highlights of Malaysia..check,,,'
-      ? 'Highlights of Malaysia' : trip.name;
+    var encodedTripId = encodeURIComponent(trip.id);
+    itineraryRequest = sbGet('trip_itinerary', 'trip_id=eq.' + encodedTripId + '&order=day_number.asc');
+    reviewsRequest = sbGet('trip_reviews', 'trip_id=eq.' + encodedTripId + '&order=sort_order.asc');
     var heroImage = String(trip.image_url || '').trim();
     if (!heroImage && isMalaysiaSample) {
       // Use the published image from this tour's own catalogue card.
       heroImage = 'https://caigrloiymgfxubzprbg.supabase.co/storage/v1/object/public/eureka-images/1786181866846-sok89g.jpg';
     }
     setAttr('heroImgEl', 'src', heroImage);
+  }
+  await typographyReady;
+
+  if (trip) {
+    /* ── TRIP HERO ── */
+    var title = isMalaysiaSample && trip.name === 'Highlights of Malaysia..check,,,'
+      ? 'Highlights of Malaysia' : trip.name;
     setText('heroTitleEl', title);
     if (trip.route) {
       var stops = trip.route.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
@@ -2246,7 +2254,7 @@ async function loadTripFromSupabase() {
     /* ── TRIP HIGHLIGHTS (itinerary) ── */
     setText('highlightsHEl', trip.itinerary_heading);
     setText('highlightsSubEl', trip.itinerary_subtext);
-    var itinRows = await sbGet('trip_itinerary', 'trip_id=eq.' + encodeURIComponent(trip.id) + '&order=day_number.asc');
+    var itinRows = await itineraryRequest;
     if (itinRows.length) {
       DAYS = itinRows.map(function(d) {
         return { eyebrow: d.eyebrow || '', title: d.title || '', paras: d.paragraphs || [], photos: d.photos || [] };
@@ -2273,7 +2281,7 @@ async function loadTripFromSupabase() {
     setText('fctaBtnTextEl', trip.fcta_button_text);
 
     /* ── TRIP REVIEWS ── */
-    var revRows = await sbGet('trip_reviews', 'trip_id=eq.' + encodeURIComponent(trip.id) + '&order=sort_order.asc');
+    var revRows = await reviewsRequest;
     if (revRows.length) {
       TRIP_REVIEWS = revRows.map(function(r) {
         return { name: r.name, init: r.initials, color: r.color, ago: r.ago_label, stars: r.stars, verified: r.verified, q: r.quote, photo: r.photo_url || r.photo };
