@@ -845,7 +845,7 @@ async function runGlobalImageFill() {
         var queryWords=imageSearchWords(intent,7);
         var conciseQuery=plan.searches[0].query;
         var orientation=fieldTargetRatio(field)<.9?'vertical':'horizontal';
-        var sr=await imageLibraryRequest({mode:'stock_search',prefer:'unsplash',query:conciseQuery,orientation:orientation,page:1}).catch(function(){return {items:[]};}); items=sr.items||[];
+        var sr=await imageLibraryRequest({mode:'stock_search',query:conciseQuery,orientation:orientation,page:1}).catch(function(){return {items:[]};}); items=sr.items||[];
         var relevanceWords=queryWords.filter(function(w){return !/^(travel|scenic|iconic|landscape|destination|view|friends|candid|local)$/i.test(w);});
         items.forEach(function(x,rank){var hay=String((x.name||'')+' '+(x.credit||'')).toLowerCase();x.searchRank=rank;x.relevance=relevanceWords.reduce(function(n,w){return n+(hay.indexOf(w.toLowerCase())>=0?1:0);},0);});
         items.sort(function(a,b){return b.relevance-a.relevance||a.searchRank-b.searchRank;});
@@ -875,7 +875,7 @@ async function runGlobalImageFill() {
         }
         if(previewUrl||!fallbackQueries.length||!input.isConnected||input.value!==startingValues.get(input))break;
         var search=fallbackQueries.shift();
-        var fallback=await imageLibraryRequest({mode:'stock_search',prefer:'unsplash',query:search.query,orientation:orientation,page:search.page}).catch(function(){return {items:[]};});
+        var fallback=await imageLibraryRequest({mode:'stock_search',query:search.query,orientation:orientation,page:search.page}).catch(function(){return {items:[]};});
         items=(fallback.items||[]).filter(function(photo){return !isCurrentFillPhoto(photo,input,source);});
       }
       if(!previewUrl){
@@ -930,7 +930,8 @@ async function openImageLibrary(inputId, previewId, source) {
   var search = source === 'gallery' ? '' : '<div class="hint" style="margin-bottom:7px">Suggested automatically from this trip and image section. Edit only if you want different results.</div><div style="display:flex;gap:8px"><input id="imageLibraryQuery" type="text" value="'+esc(suggestedQuery)+'" placeholder="Search by destination or activity" style="flex:1;padding:10px 13px;border:1px solid var(--border2);border-radius:8px"><button class="btn-save" onclick="searchImageLibrary(\''+source+'\')">Search</button></div>';
   var target=IMAGE_LIBRARY_TARGET;
   var galleryTools=source==='gallery'?'<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button type="button" class="image-source-btn" id="websiteGalleryRefresh" onclick="refreshWebsiteGallery()">Refresh gallery</button></div>':'';
-  openModal(title, search + galleryTools + '<div id="imageLibraryResults">'+(source==='gallery'&&WEBSITE_GALLERY_CACHE.items?renderImageLibraryItems(WEBSITE_GALLERY_CACHE.items,'gallery'):'<div class="loading"><div class="spinner"></div> Loading images...</div>')+'</div>');
+  var stockCredit=source==='stock'?'<p><a href="https://www.pexels.com/" target="_blank" rel="noopener">Photos provided by Pexels</a></p>':'';
+  openModal(title, search + galleryTools + stockCredit + '<div id="imageLibraryResults">'+(source==='gallery'&&WEBSITE_GALLERY_CACHE.items?renderImageLibraryItems(WEBSITE_GALLERY_CACHE.items,'gallery'):'<div class="loading"><div class="spinner"></div> Loading images...</div>')+'</div>');
   var results=document.getElementById('imageLibraryResults');
   if (source === 'gallery') {
     try {
@@ -952,12 +953,17 @@ function openCanvaStockPanel(inputId) {
     panel.className='canva-stock-panel';
     panel.innerHTML='<header><strong>Stock photos</strong><button type="button" class="image-source-btn">Close</button></header>'+
       '<form><input type="search" aria-label="Search stock photos" required><button type="submit" class="image-source-btn">Search</button></form>'+
+      '<p><a href="https://www.pexels.com/" target="_blank" rel="noopener">Photos provided by Pexels</a></p>'+
       '<p class="hint">Drag a photo onto an image slot in the preview.</p><div role="status"></div>';
     editor.prepend(panel);
     panel.querySelector('header button').onclick=function(){panel.hidden=true;};
     panel.querySelector('form').onsubmit=function(event){event.preventDefault();searchCanvaStockPanel(panel);};
   }
   panel.hidden=false;
+  panel.targetInput=inputId?document.getElementById(inputId):null;
+  panel.querySelector('.hint').textContent=panel.targetInput
+    ? 'Choose a photo for the selected image slot, or drag it onto another slot.'
+    : 'Drag a photo onto an image slot in the preview.';
   var search=panel.querySelector('input');
   if(inputId||!search.value)search.value=imageLibrarySuggestedQuery(inputId);
   editor.scrollTop=0;
@@ -994,12 +1000,21 @@ async function searchCanvaStockPanel(panel) {
         credit.draggable=false;
       }
       tile.append(image,credit);
-      if(item.provider==='Unsplash'){
-        var providerLink=document.createElement('a');providerLink.textContent='Unsplash';
-        providerLink.href='https://unsplash.com/?utm_source=eureka_trips&utm_medium=referral';
-        providerLink.target='_blank';providerLink.rel='noopener noreferrer';tile.appendChild(providerLink);
+      var input=panel.targetInput;
+      var usePhoto;
+      if(input){
+        usePhoto=document.createElement('button');
+        usePhoto.type='button';
+        usePhoto.textContent='Use photo';
+        usePhoto.disabled=true;
+        usePhoto.onclick=function(){
+          if(!input.isConnected||panel.targetInput!==input)return;
+          registerDraftImage(input,'stock',item.id,image.src,item.url||image.src);
+          panel.hidden=true;
+        };
+        tile.appendChild(usePhoto);
       }
-      image.addEventListener('load',function(){tile.draggable=true;});
+      image.addEventListener('load',function(){tile.draggable=true;if(usePhoto)usePhoto.disabled=false;});
       image.addEventListener('error',function(){
         if(item.url&&image.getAttribute('src')!==item.url){image.src=item.url;return;}
         tile.remove();

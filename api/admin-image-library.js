@@ -78,7 +78,8 @@ async function driveFolderImages(token, rootFolder, nameQuery) {
 }
 
 async function searchPexels(query, page, orientation) {
-  const params = new URLSearchParams({ query, page, per_page: '20', orientation: orientation === 'vertical' ? 'portrait' : 'landscape' });
+  const params = new URLSearchParams({ query, page, per_page: '20' });
+  if (orientation) params.set('orientation', orientation === 'vertical' ? 'portrait' : 'landscape');
   const response = await fetch(`https://api.pexels.com/v1/search?${params}`, {
     headers: { Authorization: process.env.PEXELS_API_KEY },
     signal: AbortSignal.timeout(4500)
@@ -146,31 +147,6 @@ function creditedUrl(url, token) {
   image.hash = 'eureka-photo=' + token;
   return image.href;
 }
-function referral(url) {
-  const link = new URL(url);
-  if (link.origin !== 'https://unsplash.com') throw new Error('Invalid Unsplash attribution');
-  link.searchParams.set('utm_source', 'eureka_trips');
-  link.searchParams.set('utm_medium', 'referral');
-  return link.href;
-}
-async function searchUnsplash(query, page, orientation) {
-  const params = new URLSearchParams({ query, page, per_page: '20', content_filter: 'high' });
-  if (orientation) params.set('orientation', orientation === 'vertical' ? 'portrait' : 'landscape');
-  const response = await fetch(`https://api.unsplash.com/search/photos?${params}`, {
-    headers: { Authorization: `Client-ID ${process.env.UNSPLASH_ACCESS_KEY}`, 'Accept-Version': 'v1' },
-    signal: AbortSignal.timeout(4500)
-  });
-  if (!response.ok) throw new Error('Unsplash search unavailable');
-  const data = await response.json();
-  return (data.results || []).map(photo => {
-    const attribution = { provider: 'Unsplash', author: photo.user.name, authorUrl: referral(photo.user.links.html), sourcePage: referral(photo.links.html) };
-    const token = signPhoto({ ...attribution, id: photo.id, url: photo.urls.regular, download: photo.links.download_location });
-    return { ...attribution, id: `unsplash-${photo.id}`, name: photo.alt_description || photo.description || query,
-      credit: `Photo by ${photo.user.name} on Unsplash`, selectionToken: token,
-      thumb: creditedUrl(photo.urls.small, token), url: creditedUrl(photo.urls.regular, token), ratio: photo.width / photo.height };
-  });
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
   try {
@@ -223,21 +199,22 @@ export default async function handler(req, res) {
       const page = String(Math.max(1,Math.min(20,Math.trunc(Number(body.page)||1))));
       const orientation = ['horizontal','vertical'].includes(body.orientation) ? body.orientation : '';
       const providers = [];
-      if (process.env.PIXABAY_API_KEY) providers.unshift(searchPixabay);
-      if (process.env.PEXELS_API_KEY) providers.unshift(searchPexels);
-      if (process.env.UNSPLASH_ACCESS_KEY) providers.unshift(searchUnsplash);
-      const responses = await Promise.allSettled(providers.map(search => cachedSearch(search,query,page,orientation)));
-      const unsplashIndex = providers.indexOf(searchUnsplash);
-      const preferred = unsplashIndex >= 0 && responses[unsplashIndex].status === 'fulfilled' ? responses[unsplashIndex].value : [];
-      const lists = body.prefer === 'unsplash' && preferred.length
-        ? [preferred]
-        : responses.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      if (!lists.length) throw new Error('Stock photo providers are temporarily unavailable');
+      if (process.env.PEXELS_API_KEY) providers.push(searchPexels);
+      if (process.env.PIXABAY_API_KEY) providers.push(searchPixabay);
       const items = [];
-      for (let i=0;i<Math.max(...lists.map(list=>list.length));i++) {
-        for (const list of lists) if (list[i]) items.push(list[i]);
+      const providerStatus = [];
+      for (const search of providers) {
+        const provider = search === searchPexels ? 'Pexels' : 'Pixabay';
+        try {
+          const photos = await cachedSearch(search, query, page, orientation);
+          items.push(...photos);
+          providerStatus.push({ provider, status: 'ok', count: photos.length });
+          if (items.length >= 8) break;
+        } catch {
+          providerStatus.push({ provider, status: 'unavailable', count: 0 });
+        }
       }
-      const providerStatus = responses.map((result, i) => ({ provider: providers[i].name.replace('search', ''), status: result.status === 'fulfilled' ? 'ok' : 'unavailable', count: result.status === 'fulfilled' ? result.value.length : 0 }));
+      if (!providerStatus.some(result => result.status === 'ok')) throw new Error('Stock photo providers are temporarily unavailable');
       return send(res,200,{items, providers: providerStatus});
     }
     if (mode === 'stock_select') {
