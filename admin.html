@@ -3558,11 +3558,39 @@ async function saveGtDate(id) {
   } catch(e) { toast('Error saving date', 'error'); }
 }
 async function saveGtFinalCta(id) {
-  var data = { fcta_heading: val('gt_fcta_heading'), fcta_btn_text: val('gt_fcta_btntext'), fcta_btn_link: val('gt_fcta_btnlink'), fcta_text: val('gt_fcta_text'), fcta_image: val('gt_fcta_img') };
+  var fields = {
+    fcta_heading: 'gt_fcta_heading',
+    fcta_btn_text: 'gt_fcta_btntext',
+    fcta_btn_link: 'gt_fcta_btnlink',
+    fcta_text: 'gt_fcta_text',
+    fcta_image: 'gt_fcta_img'
+  };
+  var saved = CANVA_SAVED_RECORDS.get(canvaRecordKey('group_trips', id)) || GT_EDITOR_SNAPSHOT || {};
+  var data = {};
+  var unavailable = [];
+  Object.entries(fields).forEach(function(pair) {
+    var column = pair[0], input = document.getElementById(pair[1]);
+    var value = val(pair[1]);
+    if (Object.prototype.hasOwnProperty.call(saved, column)) {
+      if (value !== String(saved[column] == null ? '' : saved[column]).trim()) data[column] = value;
+    } else if (input && value !== input.defaultValue.trim()) {
+      unavailable.push(column === 'fcta_btn_link' ? 'Button Link' : column);
+    }
+  });
+  if (unavailable.length) {
+    toast('Final CTA fields unavailable for this trip: ' + unavailable.join(', ') + '. Restore those fields to publish the rest of your draft.', 'error', true);
+    return;
+  }
+  if (!Object.keys(data).length) {
+    if (!CANVA_PUBLISHING) toast('No Final CTA changes to save', 'info', true);
+    return;
+  }
   try {
-    await sbUpdate('group_trips', id, data); toast('Final CTA saved!', 'success');
-    stampSharedTypography('gt_fcta_heading', data.fcta_heading, '');
-    stampSharedTypography('gt_fcta_text', data.fcta_text, '');
+    var rows = await sbUpdate('group_trips', id, data);
+    if (rows && rows[0]) CANVA_SAVED_RECORDS.set(canvaRecordKey('group_trips', id), rows[0]);
+    toast('Final CTA saved!', 'success');
+    if ('fcta_heading' in data) stampSharedTypography('gt_fcta_heading', data.fcta_heading, saved.fcta_heading);
+    if ('fcta_text' in data) stampSharedTypography('gt_fcta_text', data.fcta_text, saved.fcta_text);
   } catch(e) { toast('Error saving Final CTA — this may mean the group_trips table is missing the fcta_ columns; contact your developer to check the database schema.', 'error'); }
 }
 async function saveGroupTripDetails(oldId) {
