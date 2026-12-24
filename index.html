@@ -1810,7 +1810,7 @@ body{font-display:swap}
 <div class="dest-hero-wrap" id="home">
 <section class="dest-hero video-hero">
   <video class="hero-video-bg" id="heroVideoBg" autoplay muted loop playsinline>
-    <source id="heroVideoSrc" src="" type="video/mp4">
+    <source id="heroVideoSrc" type="video/mp4">
   </video>
   <div class="hero-video-overlay"></div>
   <button class="hero-mute-btn" id="heroMuteBtn" onclick="toggleHeroMute()" aria-label="Toggle sound">
@@ -3017,8 +3017,8 @@ function colorizeReviewsHeading(text) {
   applyElementTypography(el);
 }
 
-async function applySettings() {
-  var s = await sbSettings();
+async function applySettings(settingsRequest) {
+  var s = await (settingsRequest || sbSettings());
   CURRENT_SETTINGS = s;
   TypographyEngine.setCurrentSettings(s);
   await loadTypographyStylesFrontend();
@@ -3412,6 +3412,7 @@ async function applyBlogPreview() {
 }
 
 async function initSupabaseContent() {
+  var settingsRequest=sbSettings();
   // Load and inject the per-selection Typography Style CSS (.tsd-X/.tsm-X rules) FIRST,
   // standalone — not bundled inside the Promise.all below. Ad Banners, Hero Stats,
   // Reviews, Stats Grid, and Why Cards all embed those classes directly in their HTML
@@ -3420,7 +3421,7 @@ async function initSupabaseContent() {
   // guarantees the CSS is already in place before any of that content can render.
   await loadTypographyStylesFrontend();
   await Promise.all([
-    applySettings(),
+    applySettings(settingsRequest),
     applyCategoryBar(),
     applyTrips(),
     applyAdBanners(),

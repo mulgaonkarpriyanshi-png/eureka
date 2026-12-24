@@ -1838,11 +1838,20 @@ function reloadTripPreview() {
   frame.src = clean + (clean.indexOf('?') === -1 ? '?' : '&') + 'previewRefresh=' + Date.now();
 }
 var TRIP_PREVIEW_SYNC_TIMER = null;
+var TRIP_PREVIEW_PENDING_FIELDS = new Map();
 function scheduleTripPreviewSync(target, kind) {
-  if (!target || target.type==='file') return;
+  if (!target || target.type==='file' || CANVA_HISTORY_LOCK) return;
   if (target.closest && target.closest('[data-image-field="1"]')) { syncTripPreviewInput(target, kind); return; }
-  clearTimeout(TRIP_PREVIEW_SYNC_TIMER);
-  TRIP_PREVIEW_SYNC_TIMER = setTimeout(function(){ syncTripPreviewInput(target, kind); }, 160);
+  TRIP_PREVIEW_PENDING_FIELDS.set(target,kind);
+  if(TRIP_PREVIEW_SYNC_TIMER!==null)return;
+  TRIP_PREVIEW_SYNC_TIMER=requestAnimationFrame(function(){
+    TRIP_PREVIEW_SYNC_TIMER=null;
+    var pending=TRIP_PREVIEW_PENDING_FIELDS;
+    TRIP_PREVIEW_PENDING_FIELDS=new Map();
+    pending.forEach(function(fieldKind,field){
+      if(field.isConnected)syncTripPreviewInput(field,fieldKind);
+    });
+  });
 }
 function previewSetText(doc, id, value) { var el=doc.getElementById(id); if(el&&(!CANVA_INLINE_EDIT||CANVA_INLINE_EDIT.node!==el))el.textContent=value||''; }
 function previewSetHtml(doc, id, value) { var el=doc.getElementById(id); if(el&&(!CANVA_INLINE_EDIT||CANVA_INLINE_EDIT.node!==el))el.innerHTML=value||''; }
