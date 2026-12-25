@@ -244,7 +244,16 @@ export default async function handler(req, res) {
       const headers = url.hostname === 'upload.wikimedia.org'
         ? { 'User-Agent': 'EurekaTripsWebsiteAdmin/1.0 (https://www.eurekatrips.com/contact-us.html)' } : {};
       const id = String(body.id || 'photo');
-      return send(res,200,{url:await uploadToEureka(url.href,headers,/^\d+$/.test(id)?`pixabay-${id}`:id)});
+      const stored = new URL(await uploadToEureka(url.href,headers,/^\d+$/.test(id)?`pixabay-${id}`:id));
+      const pexels = url.hostname === 'images.pexels.com' && id.match(/^pexels-(\d+)$/);
+      const pixabay = url.hostname === 'cdn.pixabay.com' && id.match(/^(\d+)$/);
+      if (pexels || pixabay) {
+        stored.hash = new URLSearchParams({
+          'eureka-stock': pexels ? 'pexels' : 'pixabay',
+          'eureka-stock-id': (pexels || pixabay)[1]
+        }).toString();
+      }
+      return send(res,200,{url:stored.href});
     }
     return send(res, 400, { error: 'Unsupported image-library action' });
   } catch (error) {

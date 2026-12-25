@@ -470,9 +470,41 @@ async function uploadImage(file, targetInputId, previewId, progressId, statusId)
     console.error('Upload error:', e);
   }
 }
+function imageReviewReason(value) {
+  if (!value || !value.trim()) return '';
+  try {
+    var url = new URL(value, location.href);
+    var metadata = new URLSearchParams(url.hash.slice(1));
+    if (url.origin === 'https://images.unsplash.com') {
+      var encoded = (metadata.get('eureka-photo') || '').split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+      var credit = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), function(c){return c.charCodeAt(0);})));
+      if (credit.provider === 'Unsplash' && credit.author && new URL(credit.authorUrl).origin === 'https://unsplash.com') return '';
+      return 'Unsplash photographer credit is missing';
+    }
+    var provider = metadata.get('eureka-stock');
+    if (url.origin === new URL(STORAGE_URL).origin && url.pathname.indexOf('/storage/v1/object/public/'+BUCKET+'/library/') === 0 &&
+        /^(pexels|pixabay)$/.test(provider) && /^\d+$/.test(metadata.get('eureka-stock-id') || '')) return '';
+  } catch (_) {
+    if (/^https:\/\/images\.unsplash\.com\//i.test(value)) return 'Unsplash photographer credit is missing';
+  }
+  return 'Source or license information is missing';
+}
+function updateImageReview(input, broken) {
+  if (!input) return;
+  var field = input.closest('[data-image-field="1"]');
+  if (!field) return;
+  var review = field.querySelector('[data-image-review]');
+  if (!review) return;
+  var reason = broken && input.value ? 'Photo could not load' : imageReviewReason(input.value);
+  review.hidden = !reason;
+  review.querySelector('span').textContent = reason ? 'Review photo · ' + reason : '';
+}
 function imageField(label, inputId, previewId, currentUrl, hint) {
   var progId = inputId + '_prog', statusId = inputId + '_status';
+  var reviewReason = imageReviewReason(currentUrl);
   return '<div class="fg full" data-image-field="1" data-image-input="'+esc(inputId)+'" data-image-preview="'+esc(previewId)+'" data-image-label="'+esc(label)+'" data-image-hint="'+esc(hint||'')+'"><label>' + label + '</label>' +
+    '<div class="page-hint" data-image-review' + (reviewReason ? '' : ' hidden') + '><span role="status">' + (reviewReason ? 'Review photo · '+esc(reviewReason) : '') + '</span> ' +
+      '<button type="button" class="image-source-btn" onclick="openImageLibrary(\''+inputId+'\',\''+previewId+'\',\'stock\')">Replace photo</button></div>' +
     (hint ? '<div class="hint" style="margin-bottom:.4rem">📐 ' + hint + '</div>' : '') +
     '<div class="upload-box" onclick="document.getElementById(\'' + inputId + '_file\').click()">' +
       '<input type="file" id="' + inputId + '_file" accept="image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%" onchange="uploadImage(this.files[0],\'' + inputId + '\',\'' + previewId + '\',\'' + progId + '\',\'' + statusId + '\')">' +
@@ -488,12 +520,17 @@ function imageField(label, inputId, previewId, currentUrl, hint) {
     '</div>' +
     '<div class="upload-or">or paste URL</div>' +
     '<input type="text" id="' + inputId + '" value="' + esc(currentUrl||'') + '" placeholder="https://..." oninput="previewImg(this,\'' + previewId + '\')">' +
-    '<img id="' + previewId + '" class="img-preview-lg" loading="lazy" decoding="async" ' + (currentUrl ? 'src="' + esc(currentUrl) + '" style="display:block"' : '') + ' onerror="this.style.display=\'none\'">' +
+    '<img id="' + previewId + '" class="img-preview-lg" loading="lazy" decoding="async" ' + (currentUrl ? 'src="' + esc(currentUrl) + '" style="display:block"' : '') + ' onerror="this.style.display=\'none\';updateImageReview(document.getElementById(\''+inputId+'\'),true)">' +
   '</div>';
 }
 function previewImg(input, previewId) {
+  updateImageReview(input, false);
   var prev = document.getElementById(previewId);
-  if (prev) { prev.src = input.value; prev.style.display = input.value ? 'block' : 'none'; prev.onerror = function(){ this.style.display='none'; }; }
+  if (!prev) return;
+  prev.onerror = function(){ this.style.display='none'; updateImageReview(input, true); };
+  if (input.value) prev.src = input.value;
+  else prev.removeAttribute('src');
+  prev.style.display = input.value ? 'block' : 'none';
 }
 
 var IMAGE_LIBRARY_TARGET = null;
