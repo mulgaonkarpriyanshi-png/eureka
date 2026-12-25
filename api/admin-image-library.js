@@ -28,11 +28,11 @@ async function driveToken() {
   return data.access_token;
 }
 
-async function uploadToEureka(sourceUrl, headers, filename) {
+async function uploadToEureka(sourceUrl, headers, filename, redirect = 'follow') {
   const supabaseUrl = process.env.SUPABASE_URL || 'https://caigrloiymgfxubzprbg.supabase.co';
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!supabaseKey) throw new Error('Supabase storage key is not configured');
-  const source = await fetch(sourceUrl, { headers });
+  const source = await fetch(sourceUrl, { headers, redirect });
   if (!source.ok) throw new Error('Could not download the selected image');
   const bytes = Buffer.from(await source.arrayBuffer());
   const type = source.headers.get('content-type') || 'image/jpeg';
@@ -238,15 +238,16 @@ export default async function handler(req, res) {
         return send(res, 200, { url: result.href });
       }
       const hosts = ['cdn.pixabay.com','images.pexels.com','upload.wikimedia.org'];
-      if (url.protocol !== 'https:' || url.port || url.username || url.password || !hosts.includes(url.hostname)) {
+      const pixabayDownload = url.hostname === 'pixabay.com' && /^\/get\/[a-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(url.pathname);
+      if (url.protocol !== 'https:' || url.port || url.username || url.password || (!hosts.includes(url.hostname) && !pixabayDownload)) {
         return send(res,400,{error:'Unsupported stock image host'});
       }
       const headers = url.hostname === 'upload.wikimedia.org'
         ? { 'User-Agent': 'EurekaTripsWebsiteAdmin/1.0 (https://www.eurekatrips.com/contact-us.html)' } : {};
       const id = String(body.id || 'photo');
-      const stored = new URL(await uploadToEureka(url.href,headers,/^\d+$/.test(id)?`pixabay-${id}`:id));
+      const stored = new URL(await uploadToEureka(url.href,headers,/^\d+$/.test(id)?`pixabay-${id}`:id,'error'));
       const pexels = url.hostname === 'images.pexels.com' && id.match(/^pexels-(\d+)$/);
-      const pixabay = url.hostname === 'cdn.pixabay.com' && id.match(/^(\d+)$/);
+      const pixabay = (url.hostname === 'cdn.pixabay.com' || pixabayDownload) && id.match(/^(\d+)$/);
       if (pexels || pixabay) {
         stored.hash = new URLSearchParams({
           'eureka-stock': pexels ? 'pexels' : 'pixabay',
